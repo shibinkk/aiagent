@@ -1,17 +1,30 @@
 # ─── NEVER push these ───────────────────────────────────────────────────────
 .env
 *.env
+!.env.example
 
-# Database & personal data
+# Private local configuration & personal data
+config.local.yaml
 data/
 data/*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
 
-# Resume (personal document)
+# Resumes & generated documents (personal data)
 resume/resume.pdf
+resume/*.docx
+resumes/
+generated/
 
-# Logs
+# Browser profiles, tokens, keys & logs
+chrome_profile/
+*.pem
+*.key
 logs/
 *.log
+tmp/
 
 # Python
 __pycache__/
@@ -25,8 +38,9 @@ env/
 ENV/
 dist/
 build/
+.pytest_cache/
 
-# IDE
+# IDE & OS
 .vscode/
 .idea/
 *.swp
@@ -36,3 +50,7 @@ Thumbs.db
 
 # Selenium / webdriver cache
 .wdm/
+
+# Cloudflare Wrangler & Node
+.wrangler/
+node_modules/

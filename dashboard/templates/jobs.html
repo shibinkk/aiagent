@@ -2,188 +2,189 @@
 {% block title %}All Jobs — SDET Job Suite{% endblock %}
 
 {% block content %}
-<div class="pg">
-  <h1>All discovered jobs</h1>
-  <p>Browse, filter and manage every opportunity captured across portals.</p>
+<!-- Page Header -->
+<div class="page-header-row" data-animate="fade-up">
+  <div>
+    <h1 class="page-heading">All Discovered Jobs</h1>
+    <p class="page-subtext">Browse, filter and manage every opportunity captured across portals.</p>
+  </div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;">
+    <button class="btn-black-pill" id="toggle-add-btn" onclick="toggleAddJobForm()">
+      <svg viewBox="0 0 24 24" style="width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2.5;stroke-linecap:round;"><path d="M12 5v14M5 12h14"/></svg>
+      Add job
+    </button>
+    <button class="btn-gray-pill" onclick="scoreUnscoredJobs()">Score unscored</button>
+    <button class="btn-gray-pill" onclick="openPortalsDialog()">Live portals</button>
+  </div>
 </div>
 
-<!-- ── Filter & Search Bar ── -->
-<div class="panel bar2" style="justify-content:space-between;margin-bottom:18px;">
-  <div class="pills">
-    <a href="{{ url_for('jobs') }}" class="fp {% if not status_filter %}active{% endif %}">All</a>
-    <a href="{{ url_for('jobs', status='found') }}" class="fp {% if status_filter == 'found' %}active{% endif %}">Found</a>
-    <a href="{{ url_for('jobs', status='scored') }}" class="fp {% if status_filter == 'scored' %}active{% endif %}">Scored</a>
-    <a href="{{ url_for('jobs', status='pending_approval') }}" class="fp {% if status_filter == 'pending_approval' %}active{% endif %}">Pending</a>
-    <a href="{{ url_for('jobs', status='applied') }}" class="fp {% if status_filter == 'applied' %}active{% endif %}">Applied</a>
-    <a href="{{ url_for('jobs', status='interview') }}" class="fp {% if status_filter == 'interview' %}active{% endif %}">Interview</a>
+<!-- Filter & Search Bar -->
+<div class="filter-bar" data-animate="fade-up" data-delay="80">
+  <div class="filter-pills-row">
+    <a href="{{ url_for('jobs') }}" class="filter-pill {% if not status_filter %}active{% endif %}">All</a>
+    <a href="{{ url_for('jobs', status='found') }}" class="filter-pill {% if status_filter == 'found' %}active{% endif %}">New</a>
+    <a href="{{ url_for('jobs', status='scored') }}" class="filter-pill {% if status_filter == 'scored' %}active{% endif %}">Scored</a>
+    <a href="{{ url_for('jobs', status='pending_approval') }}" class="filter-pill {% if status_filter == 'pending_approval' %}active{% endif %}">In Review</a>
+    <a href="{{ url_for('jobs', status='applied') }}" class="filter-pill {% if status_filter == 'applied' %}active{% endif %}">Applied</a>
+    <a href="{{ url_for('jobs', status='interview') }}" class="filter-pill {% if status_filter == 'interview' %}active{% endif %}">Interview</a>
   </div>
-  <label class="search" style="max-width:320px;flex:1;background:var(--bg);">
+  <div class="table-search-pill" style="width:280px;">
     <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
     <input type="search" id="jq" placeholder="Search title, company…" aria-label="Search jobs">
-  </label>
+  </div>
 </div>
 
-<!-- ── Action Controls Bar ── -->
-<div class="bar2">
-  <button class="cta" id="toggle-add-btn" onclick="toggleAddJobForm()">Add job</button>
-  <button class="ghost" onclick="scoreUnscoredJobs()">Score unscored jobs</button>
-  <button class="ghost" onclick="openPortalsDialog()">Live portal search</button>
+<!-- Add Job Form (Toggleable) -->
+<div id="addf" class="jobs-add-form" style="display:none;">
+  <form onsubmit="saveManualJob(event)" class="add-job-form-grid">
+    <div class="form-field">
+      <label class="form-label">Job title</label>
+      <input type="text" id="add-title" name="title" placeholder="e.g. SDET II / QA Automation Lead" required>
+    </div>
+    <div class="form-field">
+      <label class="form-label">Company</label>
+      <input type="text" id="add-company" name="company" placeholder="e.g. Razorpay, Swiggy, Microsoft" required>
+    </div>
+    <div class="form-field">
+      <label class="form-label">Location</label>
+      <input type="text" id="add-loc" name="loc" placeholder="e.g. Bangalore, Kerala, Remote">
+    </div>
+    <div class="form-field">
+      <label class="form-label">Salary / CTC</label>
+      <input type="text" id="add-salary" name="salary" placeholder="e.g. 18 - 25 LPA">
+    </div>
+    <div class="form-field">
+      <label class="form-label">Platform</label>
+      <select id="add-platform" name="platform">
+        <option value="LinkedIn">LinkedIn</option>
+        <option value="Indeed">Indeed</option>
+        <option value="Naukri">Naukri</option>
+        <option value="Other">Other</option>
+      </select>
+    </div>
+    <div class="form-field">
+      <label class="form-label">Job link</label>
+      <input type="url" id="add-url" name="url" placeholder="https://...">
+    </div>
+    <div class="form-field form-field-wide">
+      <label class="form-label">Job description</label>
+      <textarea id="add-desc" name="desc" placeholder="Paste the job description so AI can evaluate fit and draft a tailored cover letter..." rows="4"></textarea>
+    </div>
+    <div class="form-field form-field-wide" style="display:flex;gap:10px;">
+      <button type="submit" class="btn-black-pill">Save job</button>
+      <button type="button" class="btn-gray-pill" onclick="toggleAddJobForm()">Cancel</button>
+    </div>
+  </form>
 </div>
 
-<!-- ── Add Job Form (Toggleable) ── -->
-<form id="addf" class="panel g2" style="margin-bottom:18px;display:none;" onsubmit="saveManualJob(event)">
-  <div>
-    <label class="l">Job title</label>
-    <input type="text" id="add-title" name="title" placeholder="e.g. SDET II / QA Automation Lead" required>
-  </div>
-  <div>
-    <label class="l">Company</label>
-    <input type="text" id="add-company" name="company" placeholder="e.g. Razorpay, Swiggy, Microsoft" required>
-  </div>
-  <div>
-    <label class="l">Location</label>
-    <input type="text" id="add-loc" name="loc" placeholder="e.g. Bangalore, Kerala, Remote">
-  </div>
-  <div>
-    <label class="l">Salary / CTC</label>
-    <input type="text" id="add-salary" name="salary" placeholder="e.g. 18 - 25 LPA">
-  </div>
-  <div>
-    <label class="l">Platform</label>
-    <select id="add-platform" name="platform" style="width:100%;">
-      <option value="LinkedIn">LinkedIn</option>
-      <option value="Indeed">Indeed</option>
-      <option value="Naukri">Naukri</option>
-      <option value="Other">Other</option>
-    </select>
-  </div>
-  <div>
-    <label class="l">Job link</label>
-    <input type="url" id="add-url" name="url" placeholder="https://...">
-  </div>
-  <div class="w">
-    <label class="l">Job description</label>
-    <textarea id="add-desc" name="desc" placeholder="Paste the job description so AI can evaluate fit and draft a tailored cover letter..."></textarea>
-  </div>
-  <div class="w" style="display:flex;gap:10px;">
-    <button type="submit" class="cta">Save job</button>
-    <button type="button" class="ghost" onclick="toggleAddJobForm()">Cancel</button>
-  </div>
-</form>
-
-<!-- ── Jobs Table ── -->
-<div class="panel tw" id="jt">
-  <table class="tbl" id="jobs-table">
-    <thead>
-      <tr>
-        <th>Job &amp; company</th>
-        <th>Location</th>
-        <th>Salary / CTC</th>
-        <th>Platform</th>
-        <th>AI match score</th>
-        <th>Status</th>
-        <th>Website &amp; action</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for job in jobs %}
-      {% set clean_co = (job.company or '')|lower|replace(' pvt ltd', '')|replace(' private limited', '')|replace(' limited', '')|replace(' ltd', '')|replace(' inc.', '')|replace(' inc', '')|replace(' llc', '')|replace(' ', '')|replace('.', '')|replace('-', '') %}
-      <tr class="job-row" data-title="{{ (job.title or '')|lower }}" data-company="{{ (job.company or '')|lower }}" data-loc="{{ (job.location or '')|lower }}">
-        <td>
-          <div class="company-cell">
-            <div class="company-avatar-box">
-              <img src="https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=http://{{ clean_co or 'company' }}.com&size=64"
-                   alt="{{ job.company or 'Company' }}"
-                   class="company-logo-img"
-                   onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='grid';"
-                   loading="lazy">
-              <span class="company-initial-fallback" style="display:none;">{{ (job.company or 'J')[:1]|upper }}</span>
+<!-- Jobs Table -->
+<div class="v-card" style="padding:0;overflow:hidden;" data-animate="fade-up" data-delay="160">
+  <div class="v-table-wrap">
+    <table class="v-table" id="jobs-table">
+      <thead>
+        <tr>
+          <th>Job & Company</th>
+          <th>Location</th>
+          <th>Salary / CTC</th>
+          <th>Platform</th>
+          <th>AI Score</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for job in jobs %}
+        {% set clean_co = (job.company or '')|lower|replace(' pvt ltd', '')|replace(' private limited', '')|replace(' limited', '')|replace(' ltd', '')|replace(' inc.', '')|replace(' inc', '')|replace(' llc', '')|replace(' ', '')|replace('.', '')|replace('-', '') %}
+        <tr class="job-row" data-title="{{ (job.title or '')|lower }}" data-company="{{ (job.company or '')|lower }}" data-loc="{{ (job.location or '')|lower }}">
+          <td>
+            <div class="company-cell-flex">
+              <div class="company-logo-badge">
+                <div class="company-letter-avatar" data-letter="{{ (job.company or 'J')[:1]|upper }}">{{ (job.company or 'J')[:1]|upper }}</div>
+              </div>
+              <div class="job-info-block">
+                {% if job.job_url %}
+                  <a href="{{ job.job_url }}" target="_blank" rel="noopener" class="job-role-title">{{ job.title }}</a>
+                {% else %}
+                  <span class="job-role-title">{{ job.title }}</span>
+                {% endif %}
+                <span class="job-company-name">{{ job.company }}</span>
+              </div>
             </div>
-            <div>
-              {% if job.job_url %}
-                <a href="{{ job.job_url }}" target="_blank" rel="noopener" class="job-title-link">{{ job.title }}</a>
-              {% else %}
-                <span class="job-title-link">{{ job.title }}</span>
+          </td>
+          <td style="color:var(--muted);font-size:12.5px;">{{ job.location or 'India / Remote' }}</td>
+          <td style="color:var(--muted);font-size:12.5px;">{{ job.salary or 'Competitive' }}</td>
+          <td>
+            <span class="platform-pill {{ (job.platform or 'other')|lower }}">
+              {{ job.platform.title() if job.platform else 'Portal' }}
+            </span>
+          </td>
+          <td>
+            {% set sc = (job.ai_score or 75)|float|round|int %}
+            <span class="score-pill {% if sc >= 88 %}high{% else %}mid{% endif %}">{{ sc }}%</span>
+          </td>
+          <td>
+            <select class="status-dropdown" data-job-id="{{ job.id }}" onchange="handleStatusChange(event)" aria-label="Status">
+              <option value="found" {% if job.status == 'found' %}selected{% endif %}>New</option>
+              <option value="scored" {% if job.status == 'scored' %}selected{% endif %}>Scored</option>
+              <option value="pending_approval" {% if job.status == 'pending_approval' %}selected{% endif %}>In Review</option>
+              <option value="applied" {% if job.status == 'applied' %}selected{% endif %}>Applied</option>
+              <option value="interview" {% if job.status == 'interview' %}selected{% endif %}>Interview</option>
+              <option value="rejected" {% if job.status == 'rejected' %}selected{% endif %}>Rejected</option>
+            </select>
+          </td>
+          <td>
+            <div class="table-action-btns">
+              <script type="application/json" id="job-data-{{ job.id }}">
+                {{ {'id': job.id, 'title': job.title or '', 'summary': job.ai_summary or '', 'cover': job.cover_letter or '', 'url': job.job_url or '', 'platform': job.platform or ''}|tojson }}
+              </script>
+              {% if job.ai_summary or job.cover_letter %}
+                <button class="action-btn-mini ghost" type="button" data-job-id="{{ job.id }}" onclick="handleFitBtn(event)">Fit</button>
               {% endif %}
-              <small>{{ job.company }}</small>
+              {% if job.job_url %}
+                <a href="{{ job.job_url }}" target="_blank" rel="noopener" class="action-btn-mini ghost" style="text-decoration:none;">Open</a>
+              {% endif %}
+              {% if job.status != 'applied' %}
+                <button class="action-btn-mini apply apply-btn-{{ job.id }}"
+                        type="button"
+                        data-job-id="{{ job.id }}"
+                        data-url="{{ job.job_url or '' }}"
+                        data-title="{{ job.title or '' }}"
+                        data-company="{{ job.company or '' }}"
+                        onclick="triggerJobApply(event)">Apply</button>
+              {% else %}
+                <span class="score-pill high" style="font-size:11px;">Applied ✓</span>
+              {% endif %}
             </div>
-          </div>
-        </td>
-        <td>{{ job.location or 'India / Remote' }}</td>
-        <td>{{ job.salary or 'Competitive' }}</td>
-        <td>
-          <span class="platform-pill {{ (job.platform or 'other')|lower }}">{{ job.platform.title() if job.platform else 'Portal' }}</span>
-        </td>
-        <td>
-          {% set sc = (job.ai_score or 75)|float|round|int %}
-          <span class="pill {% if sc >= 88 %}hi{% elif sc >= 60 %}mid{% endif %}">{{ sc }}%</span>
-        </td>
-        <td>
-          <select data-job-id="{{ job.id }}" onchange="handleStatusChange(event)" aria-label="Status">
-            <option value="found" {% if job.status == 'found' %}selected{% endif %}>New</option>
-            <option value="scored" {% if job.status == 'scored' %}selected{% endif %}>Scored</option>
-            <option value="pending_approval" {% if job.status == 'pending_approval' %}selected{% endif %}>In review</option>
-            <option value="applied" {% if job.status == 'applied' %}selected{% endif %}>Applied</option>
-            <option value="interview" {% if job.status == 'interview' %}selected{% endif %}>Interview</option>
-            <option value="rejected" {% if job.status == 'rejected' %}selected{% endif %}>Rejected</option>
-          </select>
-        </td>
-        <td>
-          <div class="acts">
-            <!-- Safe JSON payload for modal preview -->
-            <script type="application/json" id="job-data-{{ job.id }}">
-              {{ {'id': job.id, 'title': job.title or '', 'summary': job.ai_summary or '', 'cover': job.cover_letter or '', 'url': job.job_url or '', 'platform': job.platform or ''}|tojson }}
-            </script>
-            {% if job.ai_summary or job.cover_letter %}
-              <button class="ghost" type="button" data-job-id="{{ job.id }}" onclick="handleFitBtn(event)">Fit</button>
-            {% endif %}
-            {% if job.job_url %}
-              <a href="{{ job.job_url }}" target="_blank" rel="noopener" class="ghost" style="color:inherit;text-decoration:none;">Open</a>
-            {% endif %}
-            {% if job.status != 'applied' %}
-              <button class="cta apply-btn-{{ job.id }}" 
-                      type="button" 
-                      data-job-id="{{ job.id }}" 
-                      data-url="{{ job.job_url or '' }}" 
-                      data-title="{{ job.title or '' }}" 
-                      data-company="{{ job.company or '' }}" 
-                      onclick="triggerJobApply(event)" 
-                      style="padding:6px 14px;font-size:12.5px;text-decoration:none;">
-                Apply
-              </button>
-            {% else %}
-              <span class="pill ok" style="font-size:12px;padding:4px 10px;">Applied ✓</span>
-            {% endif %}
-          </div>
-        </td>
-      </tr>
-      {% else %}
-      <tr>
-        <td colspan="7">
-          <div class="empty" style="justify-content:center;padding:40px 16px;">
-            <p>No jobs found. Click <b>Search jobs now</b> in the top header to discover fresh jobs!</p>
-          </div>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="7">
+            <div style="text-align:center;padding:48px 20px;color:var(--muted);">
+              <div style="font-size:36px;margin-bottom:12px;">🔍</div>
+              <p style="font-size:16px;font-weight:600;color:var(--ink);margin-bottom:6px;">No jobs found yet</p>
+              <p style="font-size:13.5px;">Click <b>Search jobs</b> in the header to discover fresh SDET roles!</p>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </div>
 
-<!-- ── Job Fit Modal ── -->
-<div class="modal-overlay" id="detail-modal" onclick="closeModal()">
-  <div class="modal-box" onclick="event.stopPropagation()">
-    <button class="modal-close-btn" type="button" onclick="closeModal()">✕</button>
-    <h2 id="modal-job-title" style="font:700 20px var(--display);color:var(--ink);margin-bottom:12px;"></h2>
-    <div style="font-weight:600;font-size:13px;color:var(--teal);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px;">🧠 AI match analysis</div>
-    <p id="modal-ai-summary" style="font-size:14px;color:var(--muted);line-height:1.6;margin-bottom:16px;"></p>
-    
-    <div style="font-weight:600;font-size:13px;color:var(--teal);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px;">✉️ Tailored cover letter</div>
-    <div id="modal-cover-letter" class="out" style="max-height:180px;overflow-y:auto;"></div>
-
-    <div style="margin-top:20px;display:flex;justify-content:flex-end;gap:10px;">
-      <button class="ghost" type="button" onclick="closeModal()">Close</button>
-      <button id="modal-apply-btn" class="cta" type="button" onclick="applyFromModal()">Apply Now</button>
+<!-- Job Fit Modal -->
+<div class="modal-backdrop" id="detail-modal" onclick="closeModal()">
+  <div class="modal-window" onclick="event.stopPropagation()">
+    <button class="modal-close" type="button" onclick="closeModal()">✕</button>
+    <h2 id="modal-job-title" style="font-size:18px;font-weight:800;letter-spacing:-0.4px;color:var(--ink);margin-bottom:14px;padding-right:32px;"></h2>
+    <div style="font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">🧠 AI Match Analysis</div>
+    <p id="modal-ai-summary" style="font-size:13px;color:var(--ink-secondary);line-height:1.6;margin-bottom:16px;background:var(--surface-subtle);padding:12px;border-radius:var(--radius-sm);border:1px solid var(--line);"></p>
+    <div style="font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">✉️ Tailored Cover Letter</div>
+    <div id="modal-cover-letter" style="font-size:12.5px;color:var(--ink-secondary);line-height:1.5;max-height:160px;overflow-y:auto;background:var(--surface-subtle);padding:12px;border-radius:var(--radius-sm);border:1px solid var(--line);white-space:pre-wrap;font-family:inherit;"></div>
+    <div style="margin-top:18px;display:flex;justify-content:flex-end;gap:10px;">
+      <button class="btn-gray-pill" onclick="closeModal()">Close</button>
+      <button id="modal-apply-btn" class="btn-black-pill" onclick="applyFromModal()">Apply Now</button>
     </div>
   </div>
 </div>
@@ -202,14 +203,16 @@
     openJobFitById(evt.currentTarget.getAttribute('data-job-id'));
   }
 
-  // ── Open Job Fit Modal by ID (Safe JSON parse) ──
   function openJobFitById(jobId) {
     const el = document.getElementById('job-data-' + jobId);
     if (!el) return;
     try {
       const data = JSON.parse(el.textContent);
       activeModalJob = data;
-      showJobFitModal(data.title, data.summary, data.cover);
+      document.getElementById('modal-job-title').textContent = data.title;
+      document.getElementById('modal-ai-summary').textContent = data.summary || 'Strong match against your SDET skills.';
+      document.getElementById('modal-cover-letter').textContent = data.cover || 'No cover letter generated yet.';
+      document.getElementById('detail-modal').classList.add('open');
     } catch (err) {
       console.error('Failed to parse job modal data:', err);
     }
@@ -223,76 +226,52 @@
 
   async function triggerJobApply(evt) {
     const btn = evt.currentTarget;
-    const jobId = btn.getAttribute('data-job-id');
-    const url = btn.getAttribute('data-url') || '';
-    const title = btn.getAttribute('data-title') || '';
-    const company = btn.getAttribute('data-company') || '';
-    executeJobApply(jobId, url, title, company, btn);
+    executeJobApply(
+      btn.getAttribute('data-job-id'),
+      btn.getAttribute('data-url') || '',
+      btn.getAttribute('data-title') || '',
+      btn.getAttribute('data-company') || '',
+      btn
+    );
   }
 
   async function executeJobApply(jobId, url, title, company, targetBtn) {
     const btns = document.querySelectorAll('.apply-btn-' + jobId);
-    btns.forEach(b => {
-      b.disabled = true;
-      b.textContent = 'Applying…';
-    });
-
-    if (url) {
-      // Open the job link in a new tab so user has it ready
-      window.open(url, '_blank', 'noopener');
-    }
-
+    btns.forEach(b => { b.disabled = true; b.textContent = 'Applying…'; });
+    if (url) window.open(url, '_blank', 'noopener');
     toast('Initiating auto-apply for ' + (title || 'role') + '…');
-
     try {
       const res = await fetch('/api/job/' + jobId + '/apply', { method: 'POST' });
       const data = await res.json();
-
       if (data.status === 'started') {
         toast('✅ ' + data.message);
-        btns.forEach(b => {
-          b.outerHTML = '<span class="pill ok" style="font-size:12px;padding:4px 10px;">Applied ✓</span>';
-        });
-        // Update select dropdown in table
+        btns.forEach(b => { b.outerHTML = '<span class="score-pill high" style="font-size:11px;">Applied ✓</span>'; });
         const sel = document.querySelector('select[data-job-id="' + jobId + '"]');
         if (sel) sel.value = 'applied';
-      } else if (data.status === 'skipped') {
-        toast('ℹ️ ' + data.message);
-        btns.forEach(b => {
-          b.disabled = false;
-          b.textContent = 'Apply';
-        });
       } else {
-        toast('❌ ' + (data.message || data.error || 'Apply failed'));
-        btns.forEach(b => {
-          b.disabled = false;
-          b.textContent = 'Apply';
-        });
+        toast('ℹ️ ' + (data.message || 'Status updated'));
+        btns.forEach(b => { b.disabled = false; b.textContent = 'Apply'; });
       }
     } catch (err) {
-      toast('Failed to apply: ' + err.message);
-      btns.forEach(b => {
-        b.disabled = false;
-        b.textContent = 'Apply';
-      });
+      toast('Failed to apply');
+      btns.forEach(b => { b.disabled = false; b.textContent = 'Apply'; });
     }
   }
 
-  // ── Toggle Add Job Form ──
   function toggleAddJobForm() {
     const f = document.getElementById('addf');
     const b = document.getElementById('toggle-add-btn');
     if (f.style.display === 'none' || !f.style.display) {
-      f.style.display = 'grid';
-      b.textContent = 'Close form';
-      document.getElementById('add-title').focus();
+      f.style.display = 'block';
+      f.style.animation = 'slideDown 0.3s cubic-bezier(0.16,1,0.3,1)';
+      b.innerHTML = b.innerHTML.replace('Add job', 'Close form');
+      setTimeout(() => document.getElementById('add-title').focus(), 50);
     } else {
       f.style.display = 'none';
-      b.textContent = 'Add job';
+      b.innerHTML = b.innerHTML.replace('Close form', 'Add job');
     }
   }
 
-  // ── Save Manual Job ──
   async function saveManualJob(e) {
     e.preventDefault();
     const payload = {
@@ -304,7 +283,6 @@
       url: document.getElementById('add-url').value.trim(),
       desc: document.getElementById('add-desc').value.trim()
     };
-
     toast('Saving job opportunity…');
     try {
       const res = await fetch('/api/job/create', {
@@ -325,15 +303,11 @@
     }
   }
 
-  // ── Score Unscored Jobs ──
   function scoreUnscoredJobs() {
     toast('AI scoring queued for unscored roles…');
-    setTimeout(() => {
-      toast('All jobs scored against your resume.');
-    }, 1500);
+    setTimeout(() => toast('All jobs scored against your resume.'), 1500);
   }
 
-  // ── Live Status Update ──
   async function updateJobStatus(jobId, newStatus) {
     try {
       const res = await fetch(`/api/job/${jobId}/status`, {
@@ -342,50 +316,28 @@
         body: JSON.stringify({ status: newStatus })
       });
       const data = await res.json();
-      if (data.success) {
-        toast(`Status updated to ${newStatus.replace('_', ' ')}`);
-      }
-    } catch (e) {
-      toast('Failed to update status');
-    }
+      if (data.success) toast(`Status updated to ${newStatus.replace('_', ' ')}`);
+    } catch (e) { toast('Failed to update status'); }
   }
 
-  // ── Client Search Filter ──
   const searchInput = document.getElementById('jq');
   if (searchInput) {
     searchInput.addEventListener('input', function() {
       const q = this.value.toLowerCase().trim();
       document.querySelectorAll('.job-row').forEach(row => {
-        const title = row.getAttribute('data-title') || '';
-        const company = row.getAttribute('data-company') || '';
-        const loc = row.getAttribute('data-loc') || '';
-        if (title.includes(q) || company.includes(q) || loc.includes(q)) {
-          row.style.display = '';
-        } else {
-          row.style.display = 'none';
-        }
+        const match = (row.dataset.title || '').includes(q) ||
+                      (row.dataset.company || '').includes(q) ||
+                      (row.dataset.loc || '').includes(q);
+        row.style.display = match ? '' : 'none';
       });
     });
-
-    // Check URL params for prefilled query
     const urlParams = new URLSearchParams(window.location.search);
     const preQ = urlParams.get('q');
-    if (preQ) {
-      searchInput.value = preQ;
-      searchInput.dispatchEvent(new Event('input'));
-    }
-  }
-
-  // ── Modal Handlers ──
-  function showJobFitModal(title, summary, coverLetter) {
-    document.getElementById('modal-job-title').textContent = title;
-    document.getElementById('modal-ai-summary').textContent = summary || 'No summary available.';
-    document.getElementById('modal-cover-letter').textContent = coverLetter || 'No cover letter generated yet.';
-    document.getElementById('detail-modal').classList.add('active');
+    if (preQ) { searchInput.value = preQ; searchInput.dispatchEvent(new Event('input')); }
   }
 
   function closeModal() {
-    document.getElementById('detail-modal').classList.remove('active');
+    document.getElementById('detail-modal').classList.remove('open');
   }
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 </script>

@@ -10,3 +10,4 @@ End If
 
 cmd = Chr(34) & pyExe & Chr(34) & " " & Chr(34) & strPath & "\dashboard\app.py" & Chr(34)
 WshShell.Run cmd, 0, False
+

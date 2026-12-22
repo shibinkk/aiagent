@@ -37,8 +37,19 @@ logger.add("logs/agent.log", rotation="10 MB", retention="14 days", level="DEBUG
 
 
 def load_config() -> dict:
-    with open("config.yaml", "r") as f:
-        return yaml.safe_load(f)
+    cfg = {}
+    if os.path.exists("config.yaml"):
+        with open("config.yaml", "r", encoding="utf-8") as f:
+            cfg = yaml.safe_load(f) or {}
+    if os.path.exists("config.local.yaml"):
+        with open("config.local.yaml", "r", encoding="utf-8") as f:
+            local_cfg = yaml.safe_load(f) or {}
+        for k, v in local_cfg.items():
+            if isinstance(v, dict) and isinstance(cfg.get(k), dict):
+                cfg[k].update(v)
+            else:
+                cfg[k] = v
+    return cfg
 
 
 def run_job_cycle(config: dict, ai_client: OllamaClient, resume_text: str):
@@ -79,9 +90,15 @@ def run_job_cycle(config: dict, ai_client: OllamaClient, resume_text: str):
     logger.info("AI scoring {} new jobs...", len(new_jobs))
     for i, job in enumerate(new_jobs, 1):
         logger.info("  [{}/{}] Scoring: {} @ {}", i, len(new_jobs), job.get("title"), job.get("company"))
-        result = score_job(ai_client, resume_text, job)
-        score = result["score"]
+        prefs = config.get("job_search", {}).get("locations", [])
+        result = score_job(ai_client, resume_text, job, preferred_locations=prefs)
+        score = result.get("score")
         summary = result.get("summary", "")
+
+        if result.get("status") != "scored" or score is None:
+            logger.warning("  Skipped scoring (status={}): {} @ {}", result.get("status"), job.get("title"), job.get("company"))
+            update_job_ai(job["_id"], 0, summary, "")
+            continue
 
         cover_letter = ""
         if score >= threshold:
@@ -133,9 +150,10 @@ def start_dashboard():
     try:
         sys.path.insert(0, str(Path("dashboard").absolute()))
         from dashboard.app import app
+        host = os.getenv("DASHBOARD_HOST", "127.0.0.1")
         port = int(os.getenv("DASHBOARD_PORT", 5000))
-        logger.info("Dashboard starting at http://localhost:{}", port)
-        app.run(host="0.0.0.0", port=port, debug=False, use_reloader=False)
+        logger.info("Dashboard starting at http://{}:{}", host, port)
+        app.run(host=host, port=port, debug=False, use_reloader=False)
     except Exception as e:
         logger.error("Dashboard failed to start: {}", e)
 

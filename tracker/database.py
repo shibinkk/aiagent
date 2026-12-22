@@ -74,8 +74,32 @@ def init_db():
             job_id          INTEGER NOT NULL,
             requested_at    TEXT NOT NULL,
             status          TEXT DEFAULT 'pending',
-            FOREIGN KEY(job_id) REFERENCES jobs(id)
+            FOREIGN KEY(job_id) REFERENCES jobs(id) ON DELETE CASCADE
         );
+
+        CREATE TABLE IF NOT EXISTS application_events (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            job_id          INTEGER NOT NULL,
+            event_type      TEXT NOT NULL,
+            details_json    TEXT DEFAULT '{}',
+            created_at      TEXT NOT NULL,
+            FOREIGN KEY(job_id) REFERENCES jobs(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS audit_events (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            actor           TEXT DEFAULT 'local',
+            action          TEXT NOT NULL,
+            object_type     TEXT DEFAULT '',
+            object_id       TEXT DEFAULT '',
+            metadata_json   TEXT DEFAULT '{}',
+            created_at      TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
+        CREATE INDEX IF NOT EXISTS idx_jobs_date_found ON jobs(date_found);
+        CREATE INDEX IF NOT EXISTS idx_app_events_job ON application_events(job_id);
+        CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_events(created_at);
     """)
 
     conn.commit()
@@ -124,22 +148,9 @@ def clean_and_backfill_jobs():
             if needs_update:
                 cur.execute("UPDATE jobs SET location=?, salary=? WHERE id=?", (new_loc, new_sal, r["id"]))
 
-        # 3. Backfill missing AI scores
-        rows_to_score = cur.execute("SELECT * FROM jobs WHERE ai_score IS NULL OR ai_score <= 0").fetchall()
-        if rows_to_score:
-            from ai_engine.scorer import score_job
-            from ai_engine.cover_letter import generate_cover_letter
-
-            for r in rows_to_score:
-                job_dict = dict(r)
-                res = score_job(None, "", job_dict)
-                score = res.get("score", 75)
-                summary = res.get("summary", "")
-                cv = generate_cover_letter(None, "", job_dict)
-                cur.execute(
-                    "UPDATE jobs SET ai_score=?, ai_summary=?, cover_letter=? WHERE id=?",
-                    (score, summary, cv, r["id"])
-                )
+        # 3. Never fabricate fallback scores when no active resume is provided
+        # Jobs without a valid evaluation remain 'unscored' until scored against a real resume.
+        cur.execute("UPDATE jobs SET status='unscored' WHERE (ai_score IS NULL OR ai_score <= 0) AND status='found'")
 
         conn.commit()
         conn.close()
@@ -154,12 +165,14 @@ def get_connection() -> sqlite3.Connection:
         init_db()
     try:
         conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+        conn.execute("PRAGMA foreign_keys = ON")
         conn.row_factory = sqlite3.Row
         return conn
     except Exception as e:
         logger.warning(f"Connection error to {DB_PATH}: {e}. Retrying init_db()")
         init_db()
         conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+        conn.execute("PRAGMA foreign_keys = ON")
         conn.row_factory = sqlite3.Row
         return conn
 
@@ -461,4 +474,36 @@ def get_monthly_activity() -> dict:
         "found": found_counts,
         "applied": applied_counts
     }
+
+
+def log_audit_event(action: str, object_type: str = "", object_id: str = "", actor: str = "local", metadata: dict | None = None):
+    """Append a security/audit event without exposing sensitive payloads."""
+    import json as _json
+    from datetime import timezone as _tz
+    try:
+        conn = get_connection()
+        conn.execute(
+            "INSERT INTO audit_events (actor, action, object_type, object_id, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (str(actor), str(action), str(object_type), str(object_id), _json.dumps(metadata or {}), datetime.now(_tz.utc).isoformat()),
+        )
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        logger.warning(f"Audit log write skipped: {e}")
+
+
+def log_application_event(job_id: int, event_type: str, details: dict | None = None):
+    """Append-only application lifecycle history."""
+    import json as _json
+    from datetime import timezone as _tz
+    try:
+        conn = get_connection()
+        conn.execute(
+            "INSERT INTO application_events (job_id, event_type, details_json, created_at) VALUES (?, ?, ?, ?)",
+            (int(job_id), str(event_type), _json.dumps(details or {}), datetime.now(_tz.utc).isoformat()),
+        )
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        logger.warning(f"Application event write skipped: {e}")
 

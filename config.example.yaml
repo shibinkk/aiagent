@@ -1,0 +1,62 @@
+# Non-secret sample configuration. Copy personal fields into config.local.yaml (git-ignored).
+job_search:
+  roles:
+    - "Software Tester"
+    - "QA Engineer"
+    - "QA Automation Engineer"
+    - "SDET"
+    - "Test Automation Engineer"
+  experience_level: "entry"
+  locations:
+    - "Remote"
+  keywords_must_have: []
+  keywords_exclude:
+    - "10+ years"
+    - "Director"
+    - "VP"
+  relevance_threshold: 65
+  results_per_platform: 25
+
+platforms:
+  linkedin: false   # Manual paste recommended to respect platform terms
+  indeed: true
+  naukri: false
+  glassdoor: false
+  internshala: false
+
+scheduler:
+  scrape_interval_hours: 6
+  daily_summary_time: "08:00"
+  timezone: "UTC"
+
+apply:
+  auto_apply: false
+  require_approval: true
+  max_applications_per_day: 15
+  platforms_to_apply: []
+
+ai:
+  model: "llama3"
+  ollama_url: "http://127.0.0.1:11434"
+  cover_letter_max_words: 300
+  score_threshold: 65
+
+notifications:
+  telegram: false
+  email: false
+  notify_on_new_match: true
+  notify_on_applied: true
+  daily_summary: false
+
+resume:
+  path: "resume/resume.pdf"
+
+# Store real name/phone/email/company in config.local.yaml (never commit PII).
+candidate:
+  name: ""
+  phone: ""
+  email: ""
+  linkedin: ""
+  current_role: ""
+  current_company: ""
+  location: ""

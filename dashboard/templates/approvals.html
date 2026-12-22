@@ -2,74 +2,107 @@
 {% block title %}Approvals — SDET Job Suite{% endblock %}
 
 {% block content %}
-<div class="pg">
-  <h1>Approvals</h1>
-  <p>Strong matches wait here. Approving opens the job link and marks it applied.</p>
+<!-- Page Header -->
+<div class="page-header-row" data-animate="fade-up">
+  <div>
+    <h1 class="page-heading">Approvals Queue</h1>
+    <p class="page-subtext">Strong matches wait here — approve for one-click application or reject to skip.</p>
+  </div>
+  {% if jobs %}
+  <div class="approval-count-badge">
+    <span class="status-indicator-dot" style="background:var(--accent);box-shadow:0 0 0 3px rgba(240,80,35,0.2);animation:pulse-dot 2s infinite;"></span>
+    <span style="font-size:13px;font-weight:700;color:var(--ink);">{{ jobs|length }} pending</span>
+  </div>
+  {% endif %}
 </div>
 
 {% if jobs %}
-  <div style="display:grid;gap:14px;margin-bottom:28px;">
+  <div class="approvals-list" data-animate="fade-up" data-delay="80">
     {% for job in jobs %}
     {% set sc = (job.ai_score or 75)|float|round|int %}
-    <div class="card">
-      <div style="flex:1;min-width:280px;">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <b style="font-size:16px;color:var(--ink);">{{ job.title }}</b>
-          <span style="color:var(--muted);">·</span>
-          <span style="font-weight:500;color:var(--muted);">{{ job.company }}</span>
-          <span class="platform-pill {{ (job.platform or 'other')|lower }}" style="margin-left:4px;">{{ job.platform.title() if job.platform else 'Portal' }}</span>
-          <span class="pill {% if sc >= 88 %}hi{% elif sc >= 60 %}mid{% endif %}">{{ sc }}%</span>
+    {% set clean_co = (job.company or '')|lower|replace(' pvt ltd','')|replace(' private limited','')|replace(' limited','')|replace(' ltd','')|replace(' inc.','')|replace(' inc','')|replace(' llc','')|replace(' ','')|replace('.','')|replace('-','') %}
+    <div class="approval-card">
+      <div class="approval-card-left">
+        <div class="approval-logo-wrap">
+          {% set logo_letter = (job.company or 'J')[:1]|upper %}
+          {% set color_index = (job.company or 'J')[:1]|lower %}
+          <div class="company-letter-avatar" data-letter="{{ logo_letter }}">{{ logo_letter }}</div>
         </div>
-        <p style="margin:6px 0 0;color:var(--muted);font-size:13.5px;line-height:1.5;">
-          {{ job.ai_summary or 'Matched based on your SDET core qualifications and experience.' }}
-        </p>
+
+        <div class="approval-info">
+          <div class="approval-title-row">
+            {% if job.job_url %}
+              <a href="{{ job.job_url }}" target="_blank" rel="noopener" class="approval-job-title">{{ job.title }}</a>
+            {% else %}
+              <span class="approval-job-title">{{ job.title }}</span>
+            {% endif %}
+            <span class="score-pill {% if sc >= 88 %}high{% else %}mid{% endif %}">{{ sc }}%</span>
+            <span class="platform-pill {{ (job.platform or 'other')|lower }}">{{ job.platform.title() if job.platform else 'Portal' }}</span>
+          </div>
+          <div class="approval-company-row">
+            <span style="font-weight:600;color:var(--ink-secondary);font-size:13.5px;">{{ job.company }}</span>
+            {% if job.location %}
+              <span style="color:var(--muted);font-size:12.5px;">· {{ job.location }}</span>
+            {% endif %}
+          </div>
+          <p class="approval-summary">
+            {{ job.ai_summary or 'Matched based on your SDET core qualifications and experience.' }}
+          </p>
+        </div>
       </div>
 
-      <div class="acts">
+      <div class="approval-card-actions">
         <script type="application/json" id="job-data-{{ job.queue_id }}">
           {{ {'title': job.title or '', 'summary': job.ai_summary or '', 'cover': job.cover_letter or ''}|tojson }}
         </script>
         {% if job.cover_letter or job.ai_summary %}
-          <button class="ghost" type="button" data-job-id="{{ job.queue_id }}" onclick="handleCoverBtn(event)">
-            Cover letter
+          <button class="btn-gray-pill" type="button" style="padding:8px 16px;font-size:12.5px;" data-job-id="{{ job.queue_id }}" onclick="handleCoverBtn(event)">
+            Cover Letter
           </button>
         {% endif %}
-        <a href="{{ url_for('reject', queue_id=job.queue_id) }}" class="ghost" style="color:var(--accent);text-decoration:none;">
+        <a href="{{ url_for('reject', queue_id=job.queue_id) }}" class="btn-gray-pill" style="padding:8px 16px;font-size:12.5px;color:var(--accent);text-decoration:none;">
           Reject
         </a>
-        <button class="ghost"
+        <button class="btn-black-pill"
                 type="button"
+                style="padding:8px 18px;font-size:12.5px;"
                 data-job-id="{{ job.id }}"
                 data-queue-id="{{ job.queue_id }}"
                 data-url="{{ job.job_url }}"
-                onclick="handleApproveApply(event)"
-                style="color:var(--ok, #16a34a);border-color:var(--ok, #16a34a);">
-          Approve &amp; Apply
+                onclick="handleApproveApply(event)">
+          ✓ Approve & Apply
         </button>
       </div>
     </div>
     {% endfor %}
   </div>
+
 {% else %}
-  <div class="panel empty" style="justify-content:center;flex-direction:column;text-align:center;padding:56px 20px;gap:12px;">
-    <p style="font-size:16px;color:var(--ink);font-weight:600;">Nothing to approve</p>
-    <p style="margin:0;color:var(--muted);max-width:440px;">Jobs scoring 88% or higher appear here for your one-click approval before applying.</p>
-    <div style="margin-top:12px;">
-      <a href="{{ url_for('jobs') }}" class="ghost" style="text-decoration:none;">Go to all jobs</a>
+  <div class="empty-state-card" data-animate="fade-up" data-delay="80">
+    <div class="empty-state-icon">
+      <svg viewBox="0 0 24 24" style="width:36px;height:36px;stroke:var(--ok);fill:none;stroke-width:1.5;stroke-linecap:round;"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="10"/></svg>
+    </div>
+    <p class="empty-state-title">All caught up!</p>
+    <p class="empty-state-sub">Jobs scoring 88% or higher appear here for one-click approval. Keep the agent running to discover more matches.</p>
+    <div style="margin-top:16px;display:flex;gap:10px;justify-content:center;">
+      <a href="{{ url_for('jobs') }}" class="btn-gray-pill" style="text-decoration:none;">View all jobs</a>
+      <a href="{{ url_for('index') }}" class="btn-black-pill" style="text-decoration:none;">Back to dashboard</a>
     </div>
   </div>
 {% endif %}
 
-<!-- ── Cover Letter / Fit Modal ── -->
-<div class="modal-overlay" id="detail-modal" onclick="closeModal()">
-  <div class="modal-box" onclick="event.stopPropagation()">
-    <button class="modal-close-btn" type="button" onclick="closeModal()">✕</button>
-    <h2 id="modal-job-title" style="font:700 20px var(--display);color:var(--ink);margin-bottom:12px;"></h2>
-    <div style="font-weight:600;font-size:13px;color:var(--teal);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px;">🧠 AI match analysis</div>
-    <p id="modal-ai-summary" style="font-size:14px;color:var(--muted);line-height:1.6;margin-bottom:16px;"></p>
-    
-    <div style="font-weight:600;font-size:13px;color:var(--teal);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px;">✉️ Tailored cover letter</div>
-    <div id="modal-cover-letter" class="out" style="max-height:220px;overflow-y:auto;"></div>
+<!-- Cover Letter / Fit Modal -->
+<div class="modal-backdrop" id="detail-modal" onclick="closeModal()">
+  <div class="modal-window" onclick="event.stopPropagation()">
+    <button class="modal-close" type="button" onclick="closeModal()">✕</button>
+    <h2 id="modal-job-title" style="font-size:18px;font-weight:800;letter-spacing:-0.4px;color:var(--ink);margin-bottom:14px;padding-right:32px;"></h2>
+    <div style="font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">🧠 AI Match Analysis</div>
+    <p id="modal-ai-summary" style="font-size:13px;color:var(--ink-secondary);line-height:1.6;margin-bottom:16px;background:var(--surface-subtle);padding:12px;border-radius:var(--radius-sm);border:1px solid var(--line);"></p>
+    <div style="font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">✉️ Tailored Cover Letter</div>
+    <div id="modal-cover-letter" style="font-size:12.5px;color:var(--ink-secondary);line-height:1.5;max-height:220px;overflow-y:auto;background:var(--surface-subtle);padding:12px;border-radius:var(--radius-sm);border:1px solid var(--line);white-space:pre-wrap;font-family:inherit;"></div>
+    <div style="margin-top:18px;display:flex;justify-content:flex-end;gap:10px;">
+      <button class="btn-gray-pill" onclick="closeModal()">Close</button>
+    </div>
   </div>
 </div>
 {% endblock %}
@@ -77,33 +110,24 @@
 {% block scripts %}
 <script>
   function handleCoverBtn(evt) {
-    var id = evt.currentTarget.getAttribute('data-job-id');
-    openJobFitById(id);
+    openJobFitById(evt.currentTarget.getAttribute('data-job-id'));
   }
 
   async function handleApproveApply(evt) {
-    var btn = evt.currentTarget;
-    var jobId = btn.getAttribute('data-job-id');
-    var queueId = btn.getAttribute('data-queue-id');
-    var jobUrl = btn.getAttribute('data-url');
+    const btn = evt.currentTarget;
+    const jobId = btn.getAttribute('data-job-id');
+    const queueId = btn.getAttribute('data-queue-id');
+    const jobUrl = btn.getAttribute('data-url');
 
-    // Open job link in new tab immediately so user can monitor
-    if (jobUrl) {
-      window.open(jobUrl, '_blank', 'noopener');
-    }
-
-    // Trigger server-side approve + auto-apply
+    if (jobUrl) window.open(jobUrl, '_blank', 'noopener');
     btn.disabled = true;
     btn.textContent = 'Applying…';
 
     try {
-      // 1. Mark as approved in DB
-      await fetch('/approve/' + queueId, { method: 'GET' });
-
-      // 2. Fire auto-apply via API
-      var res = await fetch('/api/job/' + jobId + '/apply', { method: 'POST' });
-      var data = await res.json();
-
+      const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+      await fetch('/approve/' + queueId, { method: 'POST', headers: { 'X-CSRF-Token': csrf } });
+      const res = await fetch('/api/job/' + jobId + '/apply', { method: 'POST', headers: { 'X-CSRF-Token': csrf } });
+      const data = await res.json();
       if (data.status === 'started') {
         toast('✅ ' + data.message);
         btn.textContent = 'Applying…';
@@ -115,12 +139,10 @@
         btn.textContent = 'Approved';
       }
     } catch (e) {
-      toast('Error triggering apply: ' + e);
+      toast('Error: ' + e);
       btn.textContent = 'Approved';
     }
-
-    // Reload after 3 seconds to reflect the status change
-    setTimeout(function() { window.location.reload(); }, 3000);
+    setTimeout(() => window.location.reload(), 3000);
   }
 
   function openJobFitById(id) {
@@ -128,21 +150,17 @@
     if (!el) return;
     try {
       const data = JSON.parse(el.textContent);
-      showJobFitModal(data.title, data.summary, data.cover);
+      document.getElementById('modal-job-title').textContent = data.title;
+      document.getElementById('modal-ai-summary').textContent = data.summary || 'No summary available.';
+      document.getElementById('modal-cover-letter').textContent = data.cover || 'No cover letter generated yet.';
+      document.getElementById('detail-modal').classList.add('open');
     } catch (e) {
       console.error('Failed to open modal:', e);
     }
   }
 
-  function showJobFitModal(title, summary, coverLetter) {
-    document.getElementById('modal-job-title').textContent = title;
-    document.getElementById('modal-ai-summary').textContent = summary || 'No summary available.';
-    document.getElementById('modal-cover-letter').textContent = coverLetter || 'No cover letter generated yet.';
-    document.getElementById('detail-modal').classList.add('active');
-  }
-
   function closeModal() {
-    document.getElementById('detail-modal').classList.remove('active');
+    document.getElementById('detail-modal').classList.remove('open');
   }
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 </script>

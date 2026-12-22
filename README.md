@@ -128,6 +128,12 @@ ai:
 
 ---
 
+## ☁️ Deployment (Cloudflare)
+
+Render config (`render.yaml`) has been replaced with **Cloudflare Containers** (`wrangler.jsonc`, `src/worker.js`, `Dockerfile`, `requirements-cloudflare.txt`). See [CLOUDFLARE_DEPLOY.md](CLOUDFLARE_DEPLOY.md) for setup steps for both **Cloudflare Containers** and free **Cloudflare Tunnel**.
+
+---
+
 ## 🛠️ Troubleshooting
 
 | Problem | Solution |

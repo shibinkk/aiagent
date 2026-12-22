@@ -1,0 +1,5 @@
+{
+  "name": "sdet-job-suite-worker",
+  "private": true,
+  "type": "module"
+}

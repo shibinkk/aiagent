@@ -4,42 +4,184 @@ Flask web dashboard for the AI Job Search Agent — SDET Job Suite.
 """
 
 import os
+import secrets
 import sys
 import threading
+import uuid
 import yaml  # type: ignore
 from pathlib import Path
+from functools import wraps
 
 # Ensure project root is on path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from flask import Flask, render_template, jsonify, request, redirect, url_for
+from flask import Flask, render_template, jsonify, request, redirect, url_for, session, abort
+from werkzeug.security import check_password_hash
 from tracker.database import (
     init_db,
     get_jobs, get_job_by_id, get_stats_summary, get_pending_approvals,
     update_job_status, approve_job, reject_job, get_daily_stats,
     get_monthly_activity, insert_job, increment_stat,
-    clean_and_backfill_jobs
+    clean_and_backfill_jobs, log_audit_event, log_application_event
 )
 from dotenv import load_dotenv
 
 load_dotenv()
 
-# Initialize SQLite database tables immediately on startup and sanitize records
-init_db()
-clean_and_backfill_jobs()
+APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
+IS_PROD = APP_ENV == "production"
+MAX_UPLOAD_BYTES = max(1, int(os.getenv("MAX_UPLOAD_MB", "5"))) * 1024 * 1024
+
+_secret = os.getenv("SECRET_KEY") or os.getenv("FLASK_SECRET_KEY") or ""
+if IS_PROD and (len(_secret) < 32 or _secret in {"dev-secret-key-change-me", "change_this_to_a_random_string"}):
+    raise RuntimeError("SECRET_KEY (32+ random chars) is required when APP_ENV=production")
+if not _secret:
+    _secret = secrets.token_hex(32)
 
 app = Flask(__name__)
-app.secret_key = os.getenv("FLASK_SECRET_KEY", "dev-secret-key-change-me")
+app.secret_key = _secret
+app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = IS_PROD
+app.config["TEMPLATES_AUTO_RELOAD"] = not IS_PROD
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
+
+# Initialize SQLite schema safely (no scheduler started on import!)
+if os.getenv("SKIP_DB_INIT_ON_IMPORT") != "1":
+    init_db()
+    clean_and_backfill_jobs()
+
+
+def _auth_enabled() -> bool:
+    return bool(IS_PROD or (os.getenv("DASHBOARD_AUTH_USER") and (os.getenv("DASHBOARD_AUTH_PASS_HASH") or os.getenv("DASHBOARD_AUTH_PASS"))))
+
+
+def _verify_credentials(username: str, password: str) -> bool:
+    expected_user = os.getenv("DASHBOARD_AUTH_USER", "")
+    pass_hash = os.getenv("DASHBOARD_AUTH_PASS_HASH", "")
+    plain_pass = os.getenv("DASHBOARD_AUTH_PASS", "")
+    if not expected_user or not secrets.compare_digest(username, expected_user):
+        return False
+    if pass_hash:
+        return check_password_hash(pass_hash, password)
+    if plain_pass and not IS_PROD:
+        return secrets.compare_digest(password, plain_pass)
+    return False
+
+
+def _get_csrf_token() -> str:
+    tok = session.get("csrf_token")
+    if not tok:
+        tok = secrets.token_hex(24)
+        session["csrf_token"] = tok
+    return tok
+
+
+def _verify_csrf() -> bool:
+    if not _auth_enabled():
+        return True
+    expected = session.get("csrf_token", "")
+    supplied = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token") or ""
+    return bool(expected and supplied and secrets.compare_digest(expected, supplied))
+
+
+@app.before_request
+def enforce_auth_and_csrf():
+    public_endpoints = {"health", "login", "static"}
+    if request.endpoint in public_endpoints:
+        return None
+    if not _auth_enabled():
+        return None
+    if not session.get("auth_user"):
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Unauthorized"}), 401
+        return redirect(url_for("login"))
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.endpoint != "logout":
+        if not _verify_csrf():
+            return jsonify({"error": "Invalid CSRF token"}), 403
+    return None
+
+
+@app.after_request
+def add_header(response):
+    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if not _auth_enabled():
+        return redirect(url_for("index"))
+    error = ""
+    if request.method == "POST":
+        u = (request.form.get("username") or "").strip()
+        p = request.form.get("password") or ""
+        if _verify_credentials(u, p):
+            session.clear()
+            session["auth_user"] = u
+            session["csrf_token"] = secrets.token_hex(24)
+            log_audit_event("login", "user", u, actor=u)
+            return redirect(url_for("index"))
+        log_audit_event("login_failed", "user", u, actor="anonymous")
+        error = "Invalid username or password."
+    return (
+        f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Sign in</title>'
+        f'<style>body{{font-family:system-ui,sans-serif;background:#ECEEF3;display:grid;place-items:center;min-height:100vh;margin:0;}}'
+        f'form{{background:#fff;padding:32px;border-radius:18px;border:1px solid #E3E6EE;width:320px;display:flex;flex-direction:column;gap:12px;}}'
+        f'input,button{{height:38px;border-radius:10px;border:1px solid #DCE0E8;padding:0 12px;font:inherit;}}'
+        f'button{{background:#111318;color:#fff;border:none;border-radius:999px;font-weight:600;cursor:pointer;}}</style></head>'
+        f'<body><form method="POST"><h2 style="margin:0;">Dashboard Sign In</h2>'
+        f'{f"<div style=\"color:#B44137;font-size:13px;\">{error}</div>" if error else ""}'
+        f'<input name="username" placeholder="Username" required autocomplete="username">'
+        f'<input name="password" type="password" placeholder="Password" required autocomplete="current-password">'
+        f'<button type="submit">Sign In</button></form></body></html>',
+        (401 if error else 200),
+    )
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    actor = session.get("auth_user", "local")
+    session.clear()
+    log_audit_event("logout", "user", actor, actor=actor)
+    return redirect(url_for("login"))
 
 _scraping_in_progress = False
 
 
 def _get_config() -> dict:
-    cfg_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "config.yaml"))
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    cfg: dict = {}
+    cfg_path = os.path.join(root, "config.yaml")
     if os.path.exists(cfg_path):
         with open(cfg_path, "r", encoding="utf-8") as f:
-            return yaml.safe_load(f) or {}
-    return {}
+            cfg = yaml.safe_load(f) or {}
+    local_path = os.path.join(root, "config.local.yaml")
+    if os.path.exists(local_path):
+        with open(local_path, "r", encoding="utf-8") as f:
+            local_cfg = yaml.safe_load(f) or {}
+        for k, v in local_cfg.items():
+            if isinstance(v, dict) and isinstance(cfg.get(k), dict):
+                cfg[k].update(v)
+            else:
+                cfg[k] = v
+    return cfg
+
+
+def _get_active_resume_text(config: dict) -> str:
+    from resume.resume_parser import extract_resume_text
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    rel = config.get("resume", {}).get("path", "resume/resume.pdf")
+    full = os.path.abspath(os.path.join(root, rel))
+    if not full.startswith(root):
+        return ""
+    return extract_resume_text(full) if os.path.exists(full) else ""
 
 
 def _save_config(config: dict):
@@ -115,16 +257,28 @@ def _run_bg_scrape(quick: bool = True):
 
         new_jobs = []
         new_high_matches = []
+        active_resume_text = _get_active_resume_text(config)
+        pref_locs = config.get("job_search", {}).get("locations", [])
 
         for job in filtered:
-            # Score job using AI engine
+            # Score job against the REAL active resume (never fabricate fallback scores)
             try:
-                res = score_job(None, "", job)
-                job["ai_score"] = res.get("score", 75)
-                job["ai_summary"] = res.get("summary", "")
-                job["cover_letter"] = generate_cover_letter(None, "", job)
+                res = score_job(None, active_resume_text, job, preferred_locations=pref_locs)
+                if res.get("status") == "scored" and res.get("score") is not None:
+                    job["ai_score"] = res["score"]
+                    job["ai_summary"] = res.get("summary", "")
+                    job["cover_letter"] = generate_cover_letter(None, active_resume_text, job)
+                    job["status"] = "scored"
+                else:
+                    job["ai_score"] = 0
+                    job["ai_summary"] = res.get("summary", "Unscored — no active resume available.")
+                    job["cover_letter"] = ""
+                    job["status"] = "unscored"
             except Exception as se:
                 print(f"Scoring error: {se}")
+                job["ai_score"] = 0
+                job["ai_summary"] = "Evaluation error."
+                job["status"] = "evaluation_error"
 
             job_id = insert_job(job)
             if job_id:
@@ -177,44 +331,39 @@ def _run_bg_scrape(quick: bool = True):
         _scraping_in_progress = False
 
 
-# ── Background Automated Scheduler (Runs periodically & on startup) ─────────
-try:
-    from apscheduler.schedulers.background import BackgroundScheduler
-    from datetime import datetime, timedelta
-    scheduler = BackgroundScheduler(daemon=True)
-
-    _cfg = _get_config()
-    _interval_hours = _safe_int(_cfg.get("scheduler", {}).get("scrape_interval_hours"), 6)
-
-    # Automatically scrape and update Telegram: first scan 20s after launch, then every N hours
-    scheduler.add_job(
-        func=lambda: _run_bg_scrape(quick=False),
-        trigger="interval",
-        hours=_interval_hours,
-        next_run_time=datetime.now() + timedelta(seconds=20),
-        id="scheduled_job_scrape",
-        replace_existing=True
-    )
-    scheduler.start()
-    print(f"Background scheduler started: first check in 20s, repeating every {_interval_hours}h.")
-except Exception as e:
-    print(f"Could not start background scheduler: {e}")
-
-# ── Start Telegram polling (listens for inline Apply button callbacks) ────────
-try:
-    from notifier.telegram_bot import start_polling as _start_tg_polling
-    _start_tg_polling()
-except Exception as _tg_err:
-    print(f"Telegram polling skipped: {_tg_err}")
+# ── Optional Embedded Scheduler (NEVER runs automatically on import) ────────
+_scheduler_started = False
+if os.getenv("ENABLE_EMBEDDED_SCHEDULER") == "1":
+    try:
+        from apscheduler.schedulers.background import BackgroundScheduler
+        from datetime import datetime, timedelta
+        scheduler = BackgroundScheduler(daemon=True)
+        _cfg = _get_config()
+        _interval_hours = _safe_int(_cfg.get("scheduler", {}).get("scrape_interval_hours"), 6)
+        scheduler.add_job(
+            func=lambda: _run_bg_scrape(quick=False),
+            trigger="interval",
+            hours=_interval_hours,
+            next_run_time=datetime.now() + timedelta(seconds=20),
+            id="scheduled_job_scrape",
+            replace_existing=True
+        )
+        scheduler.start()
+        _scheduler_started = True
+        from notifier.telegram_bot import start_polling as _start_tg_polling
+        _start_tg_polling()
+        print(f"Embedded scheduler started (every {_interval_hours}h).")
+    except Exception as e:
+        print(f"Could not start embedded scheduler: {e}")
 
 
 @app.context_processor
 def inject_globals():
     try:
         pending = get_pending_approvals()
-        return {"pending_count": len(pending)}
+        return {"pending_count": len(pending), "csrf_token": _get_csrf_token()}
     except Exception:
-        return {"pending_count": 0}
+        return {"pending_count": 0, "csrf_token": ""}
 
 
 # ── Page Routes ───────────────────────────────────────────────────────────────
@@ -278,25 +427,29 @@ def resume_page():
 
     from resume.resume_parser import extract_resume_text
     resume_text = extract_resume_text(resume_file) if has_pdf else ""
+    auto_apply = bool(config.get("apply", {}).get("auto_apply", False))
 
     return render_template(
         "resume.html",
         candidate=candidate,
         has_pdf=has_pdf,
         pdf_size=round(pdf_size / 1024, 1),
-        resume_text=resume_text
+        resume_text=resume_text,
+        auto_apply=auto_apply
     )
 
 
-@app.route("/approve/<int:queue_id>")
+@app.route("/health")
+def health():
+    return jsonify({"status": "ok", "scheduler_embedded": _scheduler_started})
+
+
+@app.route("/approve/<int:queue_id>", methods=["POST"])
 def approve(queue_id: int):
-    """Mark approved in DB, then trigger auto-apply in background if job is on LinkedIn."""
+    """POST-only approval mutation with audit logging."""
     approve_job(queue_id)
-    # Find the job linked to this queue entry and try to auto-apply
+    log_audit_event("approve", "approval_queue", str(queue_id), actor=session.get("auth_user", "local"))
     try:
-        from tracker.database import get_pending_approvals as _get_pending
-        # Get the job_id from approval_queue before approving wipes pending status
-        import sqlite3 as _sq
         from tracker.database import get_connection as _gc
         conn = _gc()
         row = conn.execute(
@@ -304,7 +457,9 @@ def approve(queue_id: int):
         ).fetchone()
         conn.close()
         if row:
-            _trigger_apply_async(row["job_id"])
+            log_application_event(row["job_id"], "approved", {"queue_id": queue_id})
+            if _get_config().get("apply", {}).get("auto_apply", False):
+                _trigger_apply_async(row["job_id"])
     except Exception as ex:
         print(f"Auto-apply trigger error: {ex}")
     return redirect(url_for("approvals"))
@@ -355,9 +510,11 @@ def _trigger_apply_async(job_id: int):
     t.start()
 
 
-@app.route("/reject/<int:queue_id>")
+@app.route("/reject/<int:queue_id>", methods=["POST"])
 def reject(queue_id: int):
+    """POST-only rejection mutation with audit logging."""
     reject_job(queue_id)
+    log_audit_event("reject", "approval_queue", str(queue_id), actor=session.get("auth_user", "local"))
     return redirect(url_for("approvals"))
 
 
@@ -440,7 +597,7 @@ def api_apply_job(job_id: int):
     })
 
 
-@app.route("/api/scrape_now", methods=["POST", "GET"])
+@app.route("/api/scrape_now", methods=["POST"])
 def api_scrape_now():
     global _scraping_in_progress
     if _scraping_in_progress:
@@ -488,27 +645,50 @@ def api_remove_location():
     return jsonify({"success": True, "locations": locations})
 
 
-# ── Resume Upload & Candidate Info Management ────────────────────────────────
+# ── Secure Resume Upload & Candidate Info Management ─────────────────────────
+_ALLOWED_RESUME_EXTS = {".pdf", ".docx"}
+_MAGIC_SIGNATURES = {
+    ".pdf": b"%PDF",
+    ".docx": b"PK\x03\x04",
+}
+
+
 @app.route("/api/resume/upload", methods=["POST"])
 def api_upload_resume():
     if "resume_file" not in request.files:
         return jsonify({"error": "No file uploaded"}), 400
     file = request.files["resume_file"]
-    if file.filename == "":
+    orig_name = (file.filename or "").strip()
+    if not orig_name:
         return jsonify({"error": "No file selected"}), 400
 
-    save_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "resume"))
+    ext = Path(orig_name).suffix.lower()
+    if ext not in _ALLOWED_RESUME_EXTS:
+        return jsonify({"error": "Only PDF and DOCX files are allowed."}), 400
+
+    head = file.stream.read(8)
+    file.stream.seek(0)
+    if not head.startswith(_MAGIC_SIGNATURES[ext]):
+        return jsonify({"error": "File content does not match its extension."}), 400
+
+    save_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "resumes"))
     os.makedirs(save_dir, exist_ok=True)
-    save_path = os.path.join(save_dir, "resume.pdf")
+    storage_key = f"{uuid.uuid4().hex}{ext}"
+    save_path = os.path.join(save_dir, storage_key)
     file.save(save_path)
 
     from resume.resume_parser import extract_resume_text
-    extracted = extract_resume_text(save_path)
+    extracted = extract_resume_text(save_path) if ext == ".pdf" else ""
+    cfg = _get_config()
+    cfg.setdefault("resume", {})["path"] = f"resumes/{storage_key}"
+    _save_config(cfg)
+    log_audit_event("resume_upload", "resume", storage_key, actor=session.get("auth_user", "local"), metadata={"ext": ext})
 
     return jsonify({
         "success": True,
-        "message": f"Resume updated successfully! ({len(extracted)} characters parsed)",
-        "preview": extracted[:400]
+        "storage_key": storage_key,
+        "message": f"Resume validated & stored securely! ({len(extracted)} characters parsed)",
+        "preview": extracted[:400],
     })
 
 
@@ -538,6 +718,7 @@ def api_toggle_auto_apply():
 
 
 if __name__ == "__main__":
+    host = os.getenv("DASHBOARD_HOST", "127.0.0.1")
     port = _safe_int(os.getenv("DASHBOARD_PORT"), 5000)
-    print(f"\nDashboard running at http://localhost:{port}\n")
-    app.run(host="0.0.0.0", port=port, debug=False)
+    print(f"\nDashboard running at http://{host}:{port}\n")
+    app.run(host=host, port=port, debug=False)

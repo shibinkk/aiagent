@@ -2,122 +2,147 @@
 {% block title %}Resume & Profile — SDET Job Suite{% endblock %}
 
 {% block content %}
-<div class="pg">
-  <h1>Resume &amp; profile</h1>
-  <p>Manage your resume file, update contact details for cover letters, and configure auto-apply.</p>
+<!-- Page Header -->
+<div class="page-header-row" data-animate="fade-up">
+  <div>
+    <h1 class="page-heading">Resume & Profile</h1>
+    <p class="page-subtext">Manage your resume, update contact details for cover letters, and configure auto-apply settings.</p>
+  </div>
 </div>
 
-<div class="pf2">
-  <!-- Left Column: Resume PDF & Automation Mode -->
-  <div>
-    <!-- PDF Document Card -->
-    <div class="panel">
-      <h2>Resume PDF document</h2>
-      <p class="sub" style="margin-bottom:16px;">Used by AI to parse skills and generate tailored cover letters</p>
-      
-      <div class="drop" id="drop-zone">
-        <b id="resume-filename">{% if has_pdf %}resume.pdf is active{% else %}No resume uploaded{% endif %}</b>
+<div class="resume-two-col">
+  <!-- Left Column -->
+  <div class="resume-col">
+
+    <!-- PDF Card -->
+    <div class="v-card" data-animate="fade-up" data-delay="80">
+      <div class="v-card-header">
+        <span class="v-card-title">Resume PDF</span>
         {% if has_pdf %}
-          <p id="resume-subtext">{{ pdf_size }} KB ready for AI matching &amp; applications</p>
+        <span class="v-card-badge resume-badge-active">✓ Active</span>
         {% else %}
-          <p id="resume-subtext" class="warn">Upload your resume PDF to enable high-accuracy AI matching</p>
+        <span class="v-card-badge resume-badge-missing">⚠ Missing</span>
         {% endif %}
-        <button class="cta" type="button" onclick="document.getElementById('pdf-input').click()">
-          {% if has_pdf %}Replace PDF{% else %}Select new PDF{% endif %}
+      </div>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:16px;">Used by AI to parse skills and generate tailored cover letters</p>
+
+      <div class="resume-drop-zone" id="drop-zone">
+        <div class="drop-zone-icon">
+          <svg viewBox="0 0 24 24" style="width:28px;height:28px;stroke:var(--accent);fill:none;stroke-width:1.5;stroke-linecap:round;"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14,2 14,8 20,8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9,15 12,12 15,15"/></svg>
+        </div>
+        <b id="resume-filename" style="font-size:14px;font-weight:700;color:var(--ink);">
+          {% if has_pdf %}resume.pdf is active{% else %}No resume uploaded{% endif %}
+        </b>
+        <p id="resume-subtext" class="resume-subtext {% if has_pdf %}resume-subtext-ok{% endif %}" style="font-size:12.5px;margin:4px 0 16px;">
+          {% if has_pdf %}{{ pdf_size }} KB · Ready for AI matching & applications{% else %}Upload your PDF to enable high-accuracy AI matching{% endif %}
+        </p>
+        <button class="btn-black-pill" type="button" style="font-size:13px;padding:9px 20px;" onclick="document.getElementById('pdf-input').click()">
+          <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17,8 12,3 7,8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          {% if has_pdf %}Replace PDF{% else %}Select PDF{% endif %}
         </button>
         <input type="file" id="pdf-input" accept="application/pdf" style="display:none;" onchange="handleResumeUpload(this)">
       </div>
 
       <details style="margin-top:16px;">
-        <summary style="cursor:pointer;color:var(--teal);font-weight:600;font-size:14px;">View extracted resume text</summary>
-        <textarea id="resume-text-area" style="margin:10px 0;min-height:180px;" placeholder="Extracted text appears here...">{{ resume_text }}</textarea>
-        <button class="ghost" type="button" onclick="saveResumeText()">Save text</button>
+        <summary style="cursor:pointer;color:var(--accent);font-weight:600;font-size:13.5px;padding:8px 0;user-select:none;">
+          View extracted resume text
+        </summary>
+        <textarea id="resume-text-area" style="margin-top:10px;width:100%;min-height:180px;border-radius:var(--radius-sm);border:1px solid var(--line);padding:12px;font-family:inherit;font-size:12.5px;background:var(--surface-subtle);color:var(--ink);outline:none;resize:vertical;" placeholder="Extracted text appears here...">{{ resume_text }}</textarea>
+        <button class="btn-gray-pill" type="button" style="margin-top:10px;font-size:12.5px;padding:7px 16px;" onclick="saveResumeText()">Save text</button>
       </details>
     </div>
 
-    <!-- Auto-Apply Automation Mode -->
-    <div class="panel">
-      <h2>Auto-apply automation</h2>
-      <p class="sub" style="margin-bottom:16px;">Choose your application submission mode</p>
+    <!-- Auto-Apply Mode Card -->
+    <div class="v-card" data-animate="fade-up" data-delay="160">
+      <div class="v-card-header">
+        <span class="v-card-title">Auto-Apply Mode</span>
+      </div>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:16px;">Choose your application submission mode</p>
 
-      <label class="opt">
-        <input type="radio" name="mode" value="safe" checked onchange="toggleApplyMode(false)">
-        <div>
-          <b>Safe mode: approval queue (recommended)</b>
-          <span>Jobs scoring 88%+ go to Approvals for your one-click review before applying.</span>
-        </div>
-      </label>
+      <div class="apply-mode-option">
+        <label class="apply-mode-label">
+          <input type="radio" name="mode" value="safe" {% if not auto_apply %}checked{% endif %} onchange="toggleApplyMode(false)" style="accent-color:var(--accent);flex-shrink:0;">
+          <div>
+            <b style="font-size:13.5px;font-weight:700;color:var(--ink);">Safe mode: approval queue</b>
+            <span style="font-size:12px;color:var(--muted);display:block;margin-top:2px;">Jobs scoring 88%+ go to Approvals for your one-click review before applying. <span style="color:var(--ok);font-weight:600;">(Recommended)</span></span>
+          </div>
+        </label>
+      </div>
 
-      <label class="opt">
-        <input type="radio" name="mode" value="full" onchange="toggleApplyMode(true)">
-        <div>
-          <b>Full auto-apply (autonomous)</b>
-          <span>Matches scoring 65%+ skip Approvals and are marked Applied automatically.</span>
-        </div>
-      </label>
+      <div class="apply-mode-option" style="margin-top:10px;">
+        <label class="apply-mode-label">
+          <input type="radio" name="mode" value="full" {% if auto_apply %}checked{% endif %} onchange="toggleApplyMode(true)" style="accent-color:var(--accent);flex-shrink:0;">
+          <div>
+            <b style="font-size:13.5px;font-weight:700;color:var(--ink);">Full auto-apply (autonomous)</b>
+            <span style="font-size:12px;color:var(--muted);display:block;margin-top:2px;">Matches scoring 65%+ skip Approvals and are marked Applied automatically.</span>
+          </div>
+        </label>
+      </div>
     </div>
   </div>
 
-  <!-- Right Column: Candidate Details & Skills -->
-  <div>
+  <!-- Right Column -->
+  <div class="resume-col">
+
     <!-- Candidate Details Form -->
-    <form id="cand-form" class="panel" onsubmit="saveCandidateInfo(event)">
-      <div class="ph">
-        <div>
-          <h2>Candidate details</h2>
-          <p class="sub">Injected into cover letters and AI prompts</p>
+    <div class="v-card" data-animate="fade-up" data-delay="120">
+      <form id="cand-form" onsubmit="saveCandidateInfo(event)">
+        <div class="v-card-header">
+          <span class="v-card-title">Candidate Details</span>
+          <button type="submit" class="btn-black-pill" style="padding:8px 18px;font-size:12.5px;">Save info</button>
         </div>
-        <button type="submit" class="cta">Save info</button>
-      </div>
+        <p style="font-size:13px;color:var(--muted);margin-bottom:18px;">Injected into cover letters and AI prompts</p>
 
-      <div class="g2">
-        <div>
-          <label class="l">Full name</label>
-          <input type="text" id="cand-name" name="name" value="{{ candidate.name or 'Shibin K K' }}">
+        <div class="candidate-form-grid">
+          <div class="form-field">
+            <label class="form-label">Full name</label>
+            <input type="text" id="cand-name" name="name" value="{{ candidate.name or 'Shibin K K' }}">
+          </div>
+          <div class="form-field">
+            <label class="form-label">Target role</label>
+            <input type="text" id="cand-role" name="current_role" value="{{ candidate.current_role or 'SDET | QA Automation Engineer' }}">
+          </div>
+          <div class="form-field">
+            <label class="form-label">Email address</label>
+            <input type="email" id="cand-email" name="email" value="{{ candidate.email or 'shibinkk17@gmail.com' }}">
+          </div>
+          <div class="form-field">
+            <label class="form-label">Phone number</label>
+            <input type="text" id="cand-phone" name="phone" value="{{ candidate.phone or '9072765136' }}">
+          </div>
+          <div class="form-field">
+            <label class="form-label">Current company</label>
+            <input type="text" id="cand-company" name="current_company" value="{{ candidate.current_company or 'Gritstone Technologies' }}">
+          </div>
+          <div class="form-field">
+            <label class="form-label">Base location</label>
+            <input type="text" id="cand-location" name="location" value="{{ candidate.location or 'Kozhikode, Kerala' }}">
+          </div>
+          <div class="form-field">
+            <label class="form-label">Search locations</label>
+            <input type="text" id="cand-search-locs" name="search_locations" value="Kozhikode, Kochi, Bangalore, Chennai, Remote">
+          </div>
+          <div class="form-field">
+            <label class="form-label">Review threshold (%)</label>
+            <input type="number" id="cand-min-score" name="min_score" value="88" min="50" max="100">
+          </div>
         </div>
-        <div>
-          <label class="l">Target role</label>
-          <input type="text" id="cand-role" name="current_role" value="{{ candidate.current_role or 'SDET | QA Automation Engineer' }}">
-        </div>
-        <div>
-          <label class="l">Email address</label>
-          <input type="email" id="cand-email" name="email" value="{{ candidate.email or 'shibinkk17@gmail.com' }}">
-        </div>
-        <div>
-          <label class="l">Phone number</label>
-          <input type="text" id="cand-phone" name="phone" value="{{ candidate.phone or '9072765136' }}">
-        </div>
-        <div>
-          <label class="l">Current company</label>
-          <input type="text" id="cand-company" name="current_company" value="{{ candidate.current_company or 'Gritstone Technologies' }}">
-        </div>
-        <div>
-          <label class="l">Base location</label>
-          <input type="text" id="cand-location" name="location" value="{{ candidate.location or 'Kozhikode, Kerala' }}">
-        </div>
-        <div>
-          <label class="l">Search locations (comma separated)</label>
-          <input type="text" id="cand-search-locs" name="search_locations" value="Kozhikode, Kochi, Bangalore, Chennai, Remote">
-        </div>
-        <div>
-          <label class="l">Review threshold (%)</label>
-          <input type="number" id="cand-min-score" name="min_score" value="88" min="50" max="100">
-        </div>
-      </div>
-    </form>
+      </form>
+    </div>
 
-    <!-- Key Skills Chip Tag Panel -->
-    <div class="panel">
-      <h2>Key QA automation skills</h2>
-      <p class="sub" style="margin-bottom:14px;">Matched against job descriptions when scoring</p>
-      
-      <div id="skills-chip-container">
-        <!-- Rendered by JS -->
+    <!-- Skills Card -->
+    <div class="v-card" data-animate="fade-up" data-delay="200">
+      <div class="v-card-header">
+        <span class="v-card-title">QA Automation Skills</span>
       </div>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:16px;">Matched against job descriptions when scoring</p>
 
-      <form id="add-skill-form" class="cf" style="margin-top:10px;" onsubmit="addSkill(event)">
-        <input type="text" id="skill-input" placeholder="Add a skill (e.g. Cypress, Docker, K6)" aria-label="Add a skill">
-        <button type="submit" class="ghost">Add</button>
+      <div id="skills-chip-container" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;"></div>
+
+      <form id="add-skill-form" onsubmit="addSkill(event)" style="display:flex;gap:8px;">
+        <input type="text" id="skill-input" placeholder="Add skill (e.g. Cypress, Docker, K6)" aria-label="Add a skill"
+               style="flex:1;border-radius:var(--radius-pill);border:1px solid var(--line);padding:8px 16px;font-size:13px;background:var(--surface-subtle);color:var(--ink);outline:none;transition:var(--transition);">
+        <button type="submit" class="btn-gray-pill" style="padding:8px 16px;font-size:12.5px;">Add</button>
       </form>
     </div>
   </div>
@@ -135,7 +160,7 @@
   function renderSkills() {
     const c = document.getElementById('skills-chip-container');
     c.innerHTML = skills.map((s, idx) => `
-      <span class="chip">
+      <span class="v-location-chip">
         ✓ ${s}
         <button type="button" onclick="removeSkill(${idx})" aria-label="Remove ${s}">✕</button>
       </span>
@@ -160,71 +185,52 @@
     toast(`Removed skill "${removed[0]}"`);
   }
 
-  // ── Drag & Drop PDF Handling ──
   const dropZone = document.getElementById('drop-zone');
-  ['dragenter', 'dragover'].forEach(eventName => {
-    dropZone.addEventListener(eventName, e => {
+  ['dragenter', 'dragover'].forEach(ev => {
+    dropZone.addEventListener(ev, e => {
       e.preventDefault();
-      dropZone.classList.add('over');
+      dropZone.style.borderColor = 'var(--accent)';
+      dropZone.style.background = 'var(--accent-light)';
     }, false);
   });
-
-  ['dragleave', 'drop'].forEach(eventName => {
-    dropZone.addEventListener(eventName, e => {
+  ['dragleave', 'drop'].forEach(ev => {
+    dropZone.addEventListener(ev, e => {
       e.preventDefault();
-      dropZone.classList.remove('over');
+      dropZone.style.borderColor = '';
+      dropZone.style.background = '';
     }, false);
   });
-
   dropZone.addEventListener('drop', e => {
-    const dt = e.dataTransfer;
-    const files = dt.files;
-    if (files.length > 0) {
-      uploadFile(files[0]);
-    }
+    const files = e.dataTransfer.files;
+    if (files.length > 0) uploadFile(files[0]);
   });
 
   function handleResumeUpload(input) {
-    if (input.files.length > 0) {
-      uploadFile(input.files[0]);
-    }
+    if (input.files.length > 0) uploadFile(input.files[0]);
   }
 
   async function uploadFile(file) {
-    if (!file || !file.name.toLowerCase().endsWith('.pdf')) {
-      return toast('Please select a valid PDF file.');
-    }
+    if (!file || !file.name.toLowerCase().endsWith('.pdf')) return toast('Please select a valid PDF file.');
     toast('Uploading and parsing resume PDF…');
     const formData = new FormData();
     formData.append('resume_file', file);
-
     try {
-      const res = await fetch('/api/resume/upload', {
-        method: 'POST',
-        body: formData
-      });
+      const res = await fetch('/api/resume/upload', { method: 'POST', body: formData });
       const data = await res.json();
       if (data.success) {
         document.getElementById('resume-filename').textContent = `${file.name} is active`;
-        document.getElementById('resume-subtext').className = '';
         document.getElementById('resume-subtext').textContent = data.message;
-        if (data.preview) {
-          document.getElementById('resume-text-area').value = data.preview;
-        }
+        document.getElementById('resume-subtext').style.color = 'var(--ok)';
+        if (data.preview) document.getElementById('resume-text-area').value = data.preview;
         toast('Resume uploaded and parsed successfully!');
       } else {
         toast(data.error || 'Upload failed');
       }
-    } catch (e) {
-      toast('Upload failed: ' + e.message);
-    }
+    } catch (e) { toast('Upload failed: ' + e.message); }
   }
 
-  function saveResumeText() {
-    toast('Extracted resume text updated');
-  }
+  function saveResumeText() { toast('Extracted resume text updated'); }
 
-  // ── Auto Apply Mode ──
   async function toggleApplyMode(isAuto) {
     try {
       await fetch('/api/settings/auto_apply', {
@@ -233,12 +239,9 @@
         body: JSON.stringify({ enabled: isAuto })
       });
       toast(isAuto ? 'Full auto-apply mode enabled' : 'Safe mode enabled: review queue active');
-    } catch (e) {
-      toast('Failed to change mode');
-    }
+    } catch (e) { toast('Failed to change mode'); }
   }
 
-  // ── Save Candidate Details ──
   async function saveCandidateInfo(e) {
     e.preventDefault();
     const payload = {
@@ -249,7 +252,6 @@
       current_company: document.getElementById('cand-company').value.trim(),
       location: document.getElementById('cand-location').value.trim()
     };
-
     try {
       const res = await fetch('/api/resume/info', {
         method: 'POST',
@@ -257,17 +259,10 @@
         body: JSON.stringify(payload)
       });
       const data = await res.json();
-      if (data.success) {
-        toast('Candidate details saved successfully!');
-        const nmEl = document.getElementById('nm');
-        if (nmEl) nmEl.textContent = payload.name;
-      }
-    } catch (e) {
-      toast('Failed to save candidate info');
-    }
+      if (data.success) toast('Candidate details saved successfully!');
+    } catch (e) { toast('Failed to save candidate info'); }
   }
 
-  // Initial render
   renderSkills();
 </script>
 {% endblock %}
