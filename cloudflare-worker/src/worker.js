@@ -21,13 +21,21 @@ import {
   verifySameOrigin,
 } from "./auth.js";
 import {
+  analyzeResumeATS,
+  buildCareerRoadmap,
   buildIcsEvent,
+  buildInterviewPrep,
+  compareResumes,
   draftHrEmail,
   extractHrInfo,
+  extractJobPostDetails,
   extractResumeFields,
   extractSkillsFromText,
   generateCoverLetter,
+  generateImprovedBullets,
+  optimizeResumeForJob,
   rescoreUserAgainstPool,
+  runCopilotReply,
   safeJsonArray,
   scoreJobForProfile,
   sendSystemEmail,
@@ -35,16 +43,23 @@ import {
   sendViaGmail,
 } from "./engine.js";
 import {
+  ANIMAL_AVATARS,
   renderAnalysisPage,
   renderApprovalsPage,
   renderAuthPage,
   renderCalendarPage,
+  renderCopilotPage,
   renderEmailsPage,
+  renderInterviewsPage,
   renderJobsPage,
   renderLayout,
+  renderMatchesPage,
   renderOverviewPage,
   renderPrivacyPage,
+  renderProfilePage,
   renderResumePage,
+  renderRoadmapPage,
+  renderSecurityPage,
   renderSettingsPage,
 } from "./views.js";
 
@@ -53,7 +68,7 @@ function withSecurityHeaders(res, isPrivate = true) {
   h.set("X-Content-Type-Options", "nosniff");
   h.set("X-Frame-Options", "DENY");
   h.set("Referrer-Policy", "strict-origin-when-cross-origin");
-  h.set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self';");
+  h.set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net https://tessdata.projectnaptha.com blob: data:; frame-ancestors 'none'; base-uri 'self';");
   if (isPrivate) h.set("Cache-Control", "no-store, private");
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
@@ -213,6 +228,25 @@ export default {
       if (path === "/assets/style.css") {
         return withSecurityHeaders(
           new Response(APP_CSS, { headers: { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "public, max-age=300" } }),
+          false
+        );
+      }
+      const avMatch = path.match(/^\/avatars\/([a-z-]+)\.webp$/);
+      if (avMatch && method === "GET") {
+        const slug = avMatch[1];
+        if (!ANIMAL_AVATARS.includes(slug)) return new Response("Not found", { status: 404 });
+        const row = await db.prepare("SELECT mime, b64 FROM avatars WHERE slug = ?").bind(slug).first();
+        if (!row?.b64) return new Response("Not found", { status: 404 });
+        const bin = atob(row.b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return withSecurityHeaders(
+          new Response(bytes, {
+            headers: {
+              "Content-Type": row.mime || "image/webp",
+              "Cache-Control": "public, max-age=604800, immutable",
+            },
+          }),
           false
         );
       }
@@ -533,22 +567,181 @@ export default {
         return jsonRes({ success: true, rescored: res.scored });
       }
 
+      if (path === "/api/profile/avatar" && method === "POST") {
+        const d = await bodyJson(request);
+        const slug = String(d.avatar || "").trim().toLowerCase();
+        if (!ANIMAL_AVATARS.includes(slug)) return jsonRes({ error: "Invalid avatar" }, 400);
+        await db.prepare("UPDATE profiles SET avatar = ?, updated_at = ? WHERE user_id = ?").bind(slug, new Date().toISOString(), uid).run();
+        return jsonRes({ success: true, avatar: slug });
+      }
+
       if (path === "/api/resume/extract" && method === "POST") {
         const d = await bodyJson(request);
-        return jsonRes({ extracted: extractResumeFields(String(d.text || "")) });
+        const text = String(d.text || "");
+        return jsonRes({ extracted: extractResumeFields(text), ats: analyzeResumeATS(text) });
       }
 
       if (path === "/api/resume/save" && method === "POST") {
         const d = await bodyJson(request);
         const text = String(d.extracted_text || "");
+        const targetRole = String(d.target_role || "").trim().slice(0, 80);
+        const ats = analyzeResumeATS(text);
         const cntRow = await db.prepare("SELECT COUNT(*) AS cnt FROM resumes WHERE user_id = ?").bind(uid).first();
         const nextV = `v${Number(cntRow?.cnt || 0) + 1}`;
         await db.prepare("UPDATE resumes SET is_active = 0 WHERE user_id = ?").bind(uid).run();
         const ins = await db
-          .prepare("INSERT INTO resumes (user_id, version_label, filename, size_kb, mime_type, extracted_text, extracted_json, is_active, created_at) VALUES (?, ?, ?, ?, 'text/plain', ?, ?, 1, ?)")
-          .bind(uid, nextV, String(d.filename || "resume.txt"), Number(d.size_kb) || 0, text, JSON.stringify(extractResumeFields(text)), new Date().toISOString())
+          .prepare("INSERT INTO resumes (user_id, version_label, filename, size_kb, mime_type, extracted_text, extracted_json, target_role, ats_score, is_active, created_at) VALUES (?, ?, ?, ?, 'text/plain', ?, ?, ?, ?, 1, ?)")
+          .bind(uid, nextV, String(d.filename || "resume.txt"), Number(d.size_kb) || 0, text, JSON.stringify(ats.fields), targetRole, ats.score, new Date().toISOString())
           .run();
-        return jsonRes({ success: true, id: ins.meta.last_row_id, version: nextV });
+        return jsonRes({ success: true, id: ins.meta.last_row_id, version: nextV, ats_score: ats.score });
+      }
+
+      const resAct = path.match(/^\/api\/resume\/(\d+)\/activate$/);
+      if (resAct && method === "POST") {
+        const rid = parseInt(resAct[1], 10);
+        const own = await db.prepare("SELECT id FROM resumes WHERE id = ? AND user_id = ?").bind(rid, uid).first();
+        if (!own) return jsonRes({ error: "Not found" }, 404);
+        await db.prepare("UPDATE resumes SET is_active = 0 WHERE user_id = ?").bind(uid).run();
+        await db.prepare("UPDATE resumes SET is_active = 1 WHERE id = ? AND user_id = ?").bind(rid, uid).run();
+        return jsonRes({ success: true });
+      }
+
+      const resDl = path.match(/^\/api\/resume\/(\d+)\/download$/);
+      if (resDl && method === "GET") {
+        const rid = parseInt(resDl[1], 10);
+        const own = await db.prepare("SELECT filename, version_label, extracted_text FROM resumes WHERE id = ? AND user_id = ?").bind(rid, uid).first();
+        if (!own) return jsonRes({ error: "Not found" }, 404);
+        const baseName = String(own.filename || own.version_label || "resume").replace(/[^a-zA-Z0-9._-]/g, "_").replace(/\.[^.]+$/, "");
+        return withSecurityHeaders(
+          new Response(String(own.extracted_text || ""), {
+            headers: {
+              "Content-Type": "text/plain; charset=utf-8",
+              "Content-Disposition": `attachment; filename="${baseName || "resume"}.txt"`,
+            },
+          }),
+          true
+        );
+      }
+
+      const resItem = path.match(/^\/api\/resume\/(\d+)$/);
+      if (resItem && method === "PUT") {
+        const rid = parseInt(resItem[1], 10);
+        const own = await db.prepare("SELECT id, filename FROM resumes WHERE id = ? AND user_id = ?").bind(rid, uid).first();
+        if (!own) return jsonRes({ error: "Not found" }, 404);
+        const d = await bodyJson(request);
+        const text = String(d.extracted_text || "");
+        const targetRole = String(d.target_role || "").trim().slice(0, 80);
+        const filename = String(d.filename || own.filename || "resume.txt").trim().slice(0, 120);
+        const ats = analyzeResumeATS(text);
+        await db
+          .prepare("UPDATE resumes SET extracted_text = ?, extracted_json = ?, target_role = ?, filename = ?, size_kb = ?, ats_score = ? WHERE id = ? AND user_id = ?")
+          .bind(text, JSON.stringify(ats.fields), targetRole, filename, Math.round(text.length / 1024), ats.score, rid, uid)
+          .run();
+        return jsonRes({ success: true, id: rid, ats_score: ats.score, grade: ats.grade });
+      }
+
+      if (resItem && method === "DELETE") {
+        const rid = parseInt(resItem[1], 10);
+        const own = await db.prepare("SELECT id, is_active FROM resumes WHERE id = ? AND user_id = ?").bind(rid, uid).first();
+        if (!own) return jsonRes({ error: "Not found" }, 404);
+        if (own.is_active) return jsonRes({ error: "Cannot delete active resume" }, 400);
+        await db.prepare("DELETE FROM resumes WHERE id = ? AND user_id = ?").bind(rid, uid).run();
+        return jsonRes({ success: true });
+      }
+
+      if (path === "/api/resume/sync-profile" && method === "POST") {
+        const d = await bodyJson(request);
+        let text = String(d.text || "");
+        if (!text.trim()) {
+          const ar = await db.prepare("SELECT extracted_text FROM resumes WHERE user_id = ? AND is_active = 1 ORDER BY id DESC LIMIT 1").bind(uid).first();
+          text = ar?.extracted_text || "";
+        }
+        if (!text.trim()) return jsonRes({ error: "No resume text available to sync" }, 400);
+        const ex = extractResumeFields(text);
+        const prof = await db.prepare("SELECT * FROM profiles WHERE user_id = ?").bind(uid).first();
+        const mergeArr = (oldJson, incoming) => {
+          const cur = safeJsonArray(oldJson, []);
+          const seen = new Set(cur.map((x) => String(x).toLowerCase()));
+          const out = [...cur];
+          for (const v of incoming || []) {
+            const s = String(v || "").trim();
+            if (s && !seen.has(s.toLowerCase())) { seen.add(s.toLowerCase()); out.push(s); }
+          }
+          return JSON.stringify(out.slice(0, 40));
+        };
+        await db
+          .prepare(
+            `UPDATE profiles SET
+             display_name = CASE WHEN display_name = '' OR display_name IS NULL THEN ? ELSE display_name END,
+             email = CASE WHEN email = '' OR email IS NULL THEN ? ELSE email END,
+             phone = CASE WHEN phone = '' OR phone IS NULL THEN ? ELSE phone END,
+             current_role = CASE WHEN current_role = '' OR current_role IS NULL THEN ? ELSE current_role END,
+             experience_years = CASE WHEN COALESCE(experience_years, 0) = 0 THEN ? ELSE experience_years END,
+             skills_json = ?, roles_json = ?, places_json = ?, education_json = ?, onboarding_done = 1, updated_at = ?
+             WHERE user_id = ?`
+          )
+          .bind(
+            ex.name || "", ex.email || "", ex.phone || "", (ex.roles || [])[0] || "",
+            ex.experience_years || 0,
+            mergeArr(prof?.skills_json, ex.skills),
+            mergeArr(prof?.roles_json, ex.roles),
+            mergeArr(prof?.places_json, ex.places),
+            mergeArr(prof?.education_json, ex.education),
+            new Date().toISOString(), uid
+          )
+          .run();
+        const res = await rescoreUserAgainstPool(db, uid);
+        return jsonRes({ success: true, extracted_skills: (ex.skills || []).length, rescored: res.scored });
+      }
+
+      if (path === "/api/resume/bullets" && method === "POST") {
+        const d = await bodyJson(request);
+        const bullets = generateImprovedBullets(String(d.bullet || ""), String(d.role || ""), Array.isArray(d.keywords) ? d.keywords : []);
+        return jsonRes({ bullets });
+      }
+
+      if (path === "/api/resume/compare" && method === "POST") {
+        const d = await bodyJson(request);
+        const a = await db.prepare("SELECT * FROM resumes WHERE id = ? AND user_id = ?").bind(parseInt(d.a_id || "0", 10), uid).first();
+        const b = await db.prepare("SELECT * FROM resumes WHERE id = ? AND user_id = ?").bind(parseInt(d.b_id || "0", 10), uid).first();
+        if (!a || !b) return jsonRes({ error: "Resume versions not found" }, 404);
+        return jsonRes(compareResumes(a, b));
+      }
+
+      if (path === "/api/resume/optimize" && method === "POST") {
+        const d = await bodyJson(request);
+        const jobId = parseInt(d.job_id || "0", 10);
+        const job = await db.prepare("SELECT * FROM jobs WHERE id = ?").bind(jobId).first();
+        if (!job) return jsonRes({ error: "Job not found" }, 404);
+        const profile = await db.prepare("SELECT * FROM profiles WHERE user_id = ?").bind(uid).first();
+        let text = String(d.text || "");
+        if (!text.trim()) {
+          const ar = await db.prepare("SELECT extracted_text FROM resumes WHERE user_id = ? AND is_active = 1 ORDER BY id DESC LIMIT 1").bind(uid).first();
+          text = ar?.extracted_text || "";
+        }
+        return jsonRes(optimizeResumeForJob(text, job, profile));
+      }
+
+      if (path === "/api/copilot" && method === "POST") {
+        const d = await bodyJson(request);
+        const prompt = String(d.prompt || "").trim().slice(0, 600);
+        if (!prompt) return jsonRes({ error: "Prompt required" }, 400);
+        const profile = await db.prepare("SELECT * FROM profiles WHERE user_id = ?").bind(uid).first();
+        const stats = await getUserStats(db, uid);
+        const activeResume = await db.prepare("SELECT * FROM resumes WHERE user_id = ? AND is_active = 1 ORDER BY id DESC LIMIT 1").bind(uid).first();
+        const topMatches = (await db.prepare(
+          `SELECT m.score, m.missing_skills_json, j.title, j.company FROM user_matches m JOIN jobs j ON j.id = m.job_id WHERE m.user_id = ? ORDER BY m.score DESC LIMIT 5`
+        ).bind(uid).all()).results || [];
+        const userSkills = new Set(safeJsonArray(profile?.skills_json, []).map((s) => String(s).toLowerCase()));
+        const gapMap = new Map();
+        for (const m of topMatches) {
+          for (const g of safeJsonArray(m.missing_skills_json, [])) {
+            if (!userSkills.has(String(g).toLowerCase())) gapMap.set(g, (gapMap.get(g) || 0) + 1);
+          }
+        }
+        const skillGaps = [...gapMap.entries()].sort((a, b) => b[1] - a[1]).map(([skill, count]) => ({ skill, count }));
+        const reply = runCopilotReply(prompt, { profile, stats, activeResume, topMatches, skillGaps });
+        return jsonRes({ reply });
       }
 
       if (path === "/api/jobs/paste" && method === "POST") {
@@ -635,7 +828,78 @@ export default {
         const profile = await db.prepare("SELECT * FROM profiles WHERE user_id = ?").bind(uid).first();
         const match = await db.prepare("SELECT * FROM user_matches WHERE user_id = ? AND job_id = ?").bind(uid, jobId).first();
         const activeRes = await db.prepare("SELECT filename FROM resumes WHERE user_id = ? AND is_active = 1 ORDER BY id DESC LIMIT 1").bind(uid).first();
-        return jsonRes(draftHrEmail(job, profile, match, activeRes?.filename || ""));
+        return jsonRes(draftHrEmail(job, profile, match, activeRes?.filename || "", { tone: d.tone, variantSeed: d.variantSeed }));
+      }
+
+      if (path === "/api/emails/parse-post" && method === "POST") {
+        const d = await bodyJson(request);
+        const text = String(d.text || "").trim();
+        if (!text && !String(d.to_email || "").trim()) {
+          return jsonRes({ error: "Paste a job post or upload a file containing job details." }, 400);
+        }
+        const parsed = extractJobPostDetails(text);
+        if (d.title) parsed.title = String(d.title).trim();
+        if (d.company) parsed.company = String(d.company).trim();
+        if (d.location) parsed.location = String(d.location).trim();
+        if (d.to_email) parsed.hrEmail = String(d.to_email).trim().toLowerCase();
+
+        const profile = await db.prepare("SELECT * FROM profiles WHERE user_id = ?").bind(uid).first();
+        const activeRes = await db.prepare("SELECT id, filename FROM resumes WHERE user_id = ? AND is_active = 1 ORDER BY id DESC LIMIT 1").bind(uid).first();
+
+        let savedJobId = null;
+        if (d.saveJob !== false && parsed.title && parsed.company && parsed.hrEmail) {
+          const hash = await computeJobHash(parsed.title, parsed.company, "paste");
+          const now = new Date().toISOString();
+          await db
+            .prepare(
+              `INSERT OR IGNORE INTO jobs
+               (job_hash, title, company, location, platform, job_url, description, salary, date_posted, date_found, ai_score, status, hr_email, subject_hint, scam_flag, scam_reason, submitted_by, is_active, source_type)
+               VALUES (?, ?, ?, ?, 'paste', ?, ?, 'Not Disclosed', ?, ?, 0, 'found', ?, ?, ?, ?, ?, 1, 'paste')`
+            )
+            .bind(
+              hash, parsed.title, parsed.company, parsed.location, String(d.job_url || ""), parsed.cleanText || text,
+              now.slice(0, 10), now.slice(0, 19), parsed.hrEmail, parsed.subjectHint || null,
+              parsed.scamFlag ? 1 : 0, parsed.scamReason || null, uid
+            )
+            .run();
+          const savedJob = await db.prepare("SELECT * FROM jobs WHERE job_hash = ?").bind(hash).first();
+          if (savedJob) {
+            savedJobId = savedJob.id;
+            const scored = scoreJobForProfile(savedJob, profile);
+            const cover = generateCoverLetter(savedJob, profile, scored);
+            await db
+              .prepare(
+                `INSERT OR REPLACE INTO user_matches
+                 (user_id, job_id, score, skills_score, exp_score, loc_score, matched_skills_json, missing_skills_json, ai_summary, cover_letter, status, resume_id, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              )
+              .bind(
+                uid, savedJob.id, scored.score, scored.skillsScore, scored.expScore, scored.locScore,
+                JSON.stringify(scored.matchedSkills), JSON.stringify(scored.missingSkills),
+                scored.summary, cover, scored.score >= (profile?.min_score || 70) ? "pending_approval" : "scored",
+                activeRes?.id || null, now, now
+              )
+              .run();
+          }
+        }
+
+        const tempJob = {
+          id: savedJobId,
+          title: parsed.title,
+          company: parsed.company,
+          location: parsed.location,
+          description: text,
+          hr_email: parsed.hrEmail,
+          subject_hint: parsed.subjectHint,
+          scam_flag: parsed.scamFlag,
+          scam_reason: parsed.scamReason,
+        };
+        const scoredTemp = scoreJobForProfile(tempJob, profile);
+        const draft = draftHrEmail(tempJob, profile, scoredTemp, activeRes?.filename || "", {
+          tone: d.tone || "professional",
+          variantSeed: d.variantSeed || Math.floor(Math.random() * 1000000),
+        });
+        return jsonRes({ success: true, parsed, draft, savedJobId, score: scoredTemp.score });
       }
 
       if (path === "/api/emails/send" && method === "POST") {
@@ -833,7 +1097,7 @@ export default {
       if (path === "/" && method === "GET") {
         const recent = await db
           .prepare(
-            `SELECT m.id AS match_id, m.score, m.status, j.id AS job_id, j.title, j.company, j.location, j.platform, j.job_url
+            `SELECT m.id AS match_id, m.score, m.status, j.id AS job_id, j.title, j.company, j.location, j.platform, j.job_url, j.hr_email
              FROM user_matches m JOIN jobs j ON j.id = m.job_id
              WHERE m.user_id = ? ORDER BY m.score DESC, m.updated_at DESC LIMIT 8`
           )
@@ -844,7 +1108,7 @@ export default {
           .bind(uid, new Date(Date.now() - 86400000).toISOString())
           .all();
         return wrap("Overview", "overview", renderOverviewPage({
-          profile, stats, recentMatches: recent.results || [], upcomingEvents: events.results || [], hrCount: stats.hr_count,
+          profile, user: sessionUser, stats, recentMatches: recent.results || [], upcomingEvents: events.results || [], hrCount: stats.hr_count,
         }));
       }
 
@@ -908,7 +1172,7 @@ export default {
         const todayStart = new Date().toISOString().slice(0, 10);
         const st = await db.prepare("SELECT COUNT(*) AS cnt FROM user_emails WHERE user_id = ? AND status = 'sent' AND sent_at >= ?").bind(uid, todayStart).first();
         const activeRes = await db.prepare("SELECT filename FROM resumes WHERE user_id = ? AND is_active = 1 ORDER BY id DESC LIMIT 1").bind(uid).first();
-        return wrap("HR Emails", "emails", renderEmailsPage({
+        return wrap("Email Assistant", "emails", renderEmailsPage({
           hrJobs: hrRes.results || [],
           sentEmails: sentRes.results || [],
           gmailEmail: conn?.gmail_email || "",
@@ -995,15 +1259,100 @@ export default {
         }));
       }
 
+      if (path === "/matches" && method === "GET") {
+        const minScore = Number(profile?.min_score || 70);
+        const res = await db
+          .prepare(
+            `SELECT m.id AS match_id, m.score, m.status, m.ai_summary, m.matched_skills_json, m.missing_skills_json,
+                    j.id AS job_id, j.title, j.company, j.location, j.platform, j.job_url, j.hr_email
+             FROM user_matches m JOIN jobs j ON j.id = m.job_id
+             WHERE m.user_id = ? ORDER BY m.score DESC, m.updated_at DESC LIMIT 60`
+          )
+          .bind(uid)
+          .all();
+        return wrap("AI Job Matches", "matches", renderMatchesPage({ matches: res.results || [], minScore }));
+      }
+
+      if (path === "/interviews" && method === "GET") {
+        const evs = (await db.prepare("SELECT * FROM user_events WHERE user_id = ? AND starts_at >= ? ORDER BY starts_at ASC LIMIT 12").bind(uid, new Date(Date.now() - 86400000).toISOString()).all()).results || [];
+        const top = (await db.prepare("SELECT m.score, m.missing_skills_json, j.title, j.company FROM user_matches m JOIN jobs j ON j.id = m.job_id WHERE m.user_id = ? ORDER BY m.score DESC LIMIT 8").bind(uid).all()).results || [];
+        return wrap("Interview Preparation", "interviews", renderInterviewsPage({ prep: buildInterviewPrep(profile, top), upcomingEvents: evs }));
+      }
+
+      if (path === "/roadmap" && method === "GET") {
+        const allM = (await db.prepare("SELECT j.title, j.description FROM user_matches m JOIN jobs j ON j.id = m.job_id WHERE m.user_id = ? LIMIT 200").bind(uid).all()).results || [];
+        const userSkills = new Set(safeJsonArray(profile?.skills_json, []).map((s) => String(s).toLowerCase()));
+        const sc = new Map();
+        const gc = new Map();
+        for (const r of allM) {
+          for (const sk of extractSkillsFromText(`${r.title || ""} ${r.description || ""}`)) {
+            sc.set(sk, (sc.get(sk) || 0) + 1);
+            if (!userSkills.has(sk.toLowerCase())) gc.set(sk, (gc.get(sk) || 0) + 1);
+          }
+        }
+        const topSort = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([skill, count]) => ({ skill, count }));
+        const funnel = { matched: stats.total, applied: stats.applied, replied: stats.replied, interview: stats.interview, offer: stats.offer };
+        return wrap("Career Roadmap", "roadmap", renderRoadmapPage({ roadmap: buildCareerRoadmap(profile, topSort(gc), topSort(sc)), funnel }));
+      }
+
+      if (path === "/copilot" && method === "GET") {
+        return wrap("AI Copilot", "copilot", renderCopilotPage({ profile }));
+      }
+
+      if (path === "/profile" && method === "GET") {
+        return wrap("Profile & Preferences", "profile", renderProfilePage({ profile, user: sessionUser }));
+      }
+
+      if (path === "/security" && method === "GET") {
+        let audits = [];
+        try {
+          audits = (await db.prepare("SELECT action, object_type, created_at FROM audit_events WHERE user_id = ? ORDER BY created_at DESC LIMIT 25").bind(uid).all()).results || [];
+        } catch {}
+        return wrap("Privacy & Security", "security", renderSecurityPage({ user: sessionUser, resendEnabled, audits }));
+      }
+
       if (path === "/resume" && method === "GET") {
         const resList = (await db.prepare("SELECT * FROM resumes WHERE user_id = ? ORDER BY id DESC").bind(uid).all()).results || [];
+        const targetJobs = (await db.prepare(
+          `SELECT j.id AS job_id, j.title, j.company, m.score, j.description
+           FROM user_matches m JOIN jobs j ON j.id = m.job_id
+           WHERE m.user_id = ? ORDER BY m.score DESC LIMIT 50`
+        ).bind(uid).all()).results || [];
         const activeResume = resList.find((r) => r.is_active) || resList[0] || null;
-        return wrap("Profile & Resume", "resume", renderResumePage({ profile, resumes: resList, activeResume }));
+        const activeText = activeResume?.extracted_text || "";
+        const resLower = activeText.toLowerCase();
+        const poolAll = new Map();
+        const poolCounts = new Map();
+        for (const tj of targetJobs) {
+          for (const sk of extractSkillsFromText(`${tj.title || ""} ${tj.description || ""}`)) {
+            poolAll.set(sk, (poolAll.get(sk) || 0) + 1);
+            if (!resLower.includes(sk.toLowerCase())) poolCounts.set(sk, (poolCounts.get(sk) || 0) + 1);
+          }
+        }
+        const poolGaps = [...poolCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 16).map(([skill, count]) => ({ skill, count }));
+        const poolTopKws = [...poolAll.entries()].sort((a, b) => b[1] - a[1]).slice(0, 16).map(([s]) => s);
+        const ats = analyzeResumeATS(activeText, poolTopKws.length ? poolTopKws : undefined);
+        const enrichedResumes = [];
+        for (const r of resList) {
+          const rText = String(r.extracted_text || "");
+          const words = rText.trim() ? rText.trim().split(/\s+/).length : 0;
+          let sc = Number(r.ats_score || 0);
+          if (sc === 0 && rText.trim()) {
+            const ra = r.id === activeResume?.id ? ats : analyzeResumeATS(rText, poolTopKws.length ? poolTopKws : undefined);
+            sc = ra.score;
+            try { await db.prepare("UPDATE resumes SET ats_score = ? WHERE id = ? AND user_id = ?").bind(sc, r.id, uid).run(); } catch {}
+          }
+          enrichedResumes.push({ ...r, ats_score: sc, word_count: words });
+        }
+        const activeEnriched = enrichedResumes.find((r) => r.id === activeResume?.id) || enrichedResumes[0] || null;
+        return wrap("Resume Intelligence", "resume", renderResumePage({
+          profile, user: sessionUser, resumes: enrichedResumes, activeResume: activeEnriched, ats, targetJobs, poolGaps,
+        }));
       }
 
       if (path === "/settings" && method === "GET") {
         const conn = await db.prepare("SELECT * FROM user_connections WHERE user_id = ?").bind(uid).first();
-        return wrap("Settings & Alerts", "settings", renderSettingsPage({
+        return wrap("Integrations", "settings", renderSettingsPage({
           user: sessionUser, conn, googleEnabled, telegramEnabled, resendEnabled,
         }));
       }

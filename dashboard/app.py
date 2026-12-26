@@ -15,7 +15,7 @@ from functools import wraps
 # Ensure project root is on path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from flask import Flask, render_template, jsonify, request, redirect, url_for, session, abort
+from flask import Flask, render_template, jsonify, request, redirect, url_for, session, abort, send_from_directory
 from werkzeug.security import check_password_hash
 from tracker.database import (
     init_db,
@@ -88,7 +88,7 @@ def _verify_csrf() -> bool:
 
 @app.before_request
 def enforce_auth_and_csrf():
-    public_endpoints = {"health", "login", "static"}
+    public_endpoints = {"health", "login", "static", "serve_avatar"}
     if request.endpoint in public_endpoints:
         return None
     if not _auth_enabled():
@@ -715,6 +715,43 @@ def api_toggle_auto_apply():
     config["apply"]["require_approval"] = not enabled
     _save_config(config)
     return jsonify({"success": True, "auto_apply": enabled})
+
+
+AVATARS_DIR = Path(__file__).resolve().parent / "avatars"
+
+
+def _list_animal_avatars() -> list[str]:
+    if not AVATARS_DIR.is_dir():
+        return []
+    return sorted(p.name for p in AVATARS_DIR.glob("*.png"))
+
+
+@app.route("/avatars/<filename>")
+def serve_avatar(filename: str):
+    safe_name = Path(filename).name
+    if safe_name != filename or not safe_name.endswith(".png") or safe_name not in set(_list_animal_avatars()):
+        abort(404)
+    return send_from_directory(AVATARS_DIR, safe_name)
+
+
+@app.context_processor
+def inject_default_avatar():
+    avatars = _list_animal_avatars()
+    if not avatars:
+        return {"default_avatar_url": ""}
+    cfg = _get_config()
+    seed = str(
+        session.get("auth_user")
+        or os.getenv("DASHBOARD_AVATAR")
+        or cfg.get("candidate", {}).get("name")
+        or "careerflow"
+    )
+    chosen_env = (cfg.get("candidate", {}).get("avatar") or os.getenv("DASHBOARD_AVATAR") or "").strip()
+    if chosen_env and chosen_env in avatars:
+        pick = chosen_env
+    else:
+        pick = avatars[sum(ord(c) * (i + 1) for i, c in enumerate(seed)) % len(avatars)]
+    return {"default_avatar_url": url_for("serve_avatar", filename=pick)}
 
 
 if __name__ == "__main__":

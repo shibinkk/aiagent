@@ -75,7 +75,7 @@
 
       <!-- User Profile Pill -->
       <a href="{{ url_for('resume_page') }}" class="profile-pill" title="View Profile">
-        <div class="profile-avatar-circle" id="user-avatar-initials">SK</div>
+        <div class="profile-avatar-circle" id="user-avatar-initials">{% if default_avatar_url %}<img src="{{ default_avatar_url }}" alt="Profile avatar" onerror="this.remove();this.parentElement.textContent='SK';">{% else %}SK{% endif %}</div>
         <div class="profile-text-meta">
           <span class="profile-name" id="user-display-name">Shibin K K</span>
           <span class="profile-role">SDET Automation</span>
